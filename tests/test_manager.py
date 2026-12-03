@@ -14,6 +14,13 @@ import pokeidle_farm_manager as manager
 
 
 class ConfigTests(unittest.TestCase):
+    def test_mobile_styles_keep_controls_touch_friendly(self):
+        stylesheet = (Path(__file__).resolve().parents[1] / "web" / "styles.css").read_text(encoding="utf-8")
+        self.assertIn("min-height: 44px", stylesheet)
+        self.assertIn("@media (max-width: 680px)", stylesheet)
+        self.assertIn("@media (max-width: 420px)", stylesheet)
+        self.assertIn(".account-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }", stylesheet)
+
     def test_command_line_options_parse_host_port_and_token(self):
         with patch.object(manager.sys, "argv", ["pokeidle_farm_manager.py", "--host", "192.168.1.50", "--port", "9123", "--access-token", "test-token", "--no-browser"]):
             args = manager.parse_args()
