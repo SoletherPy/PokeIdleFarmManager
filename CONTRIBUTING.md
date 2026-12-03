@@ -19,12 +19,9 @@ Thank you for improving PokeIdle Farm Manager.
 
 ## Translations
 
-We want the manager to be usable in multiple languages without making the English source harder to maintain.
+The Web UI uses English as its canonical source and dependency-free JSON bundles in `web/locales/`. See [LOCALIZATION.md](LOCALIZATION.md) for the full contribution workflow.
 
-- Open an issue first if the language is not already listed, so maintainers can agree on a locale code and reviewer.
-- Use `pt-BR` for Brazilian Portuguese and `es` for Spanish.
-- Translate user-facing labels, help text, validation messages, and documentation accurately; do not translate technical identifiers, command-line options, file paths, URLs, or code blocks.
-- Keep the original English text in a pull request so reviewers can compare context.
-- Do not add a one-off translated string directly to application code. When the localization structure is introduced, add strings through that structure so all languages remain consistent.
-
-The current UI is English-only while the localization structure is being planned. Contributions that establish a small, dependency-free translation system are especially welcome.
+- Keep each locale's keys identical to `web/locales/en.json`; update every maintained translation when English source strings change. Register new locales in `web/locales/index.json` without changing application code.
+- Translate interface text in the locale files, not directly in JavaScript or in a duplicate application.
+- Keep technical identifiers, command-line options, file paths, URLs, and code unchanged.
+- Validate JSON and run `python -m unittest discover -s tests` before submitting a translation pull request.
