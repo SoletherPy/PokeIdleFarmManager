@@ -194,6 +194,7 @@ class Manager:
         self.config = load_config()
         self.lock = threading.Lock()
         self.status = {account_id: "Not launched" for account_id, _, _ in ACCOUNT_SLOTS}
+        self.processes: dict[str, Any] = {}
 
     def public_config(self) -> dict[str, Any]:
         with self.lock:
@@ -229,12 +230,13 @@ class Manager:
         else:
             command = [executable, f"--user-data-dir={profile_dir}", "--profile-directory=Default", "--new-window", "--no-first-run", "--no-default-browser-check", url]
         try:
-            subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=(os.name != "nt"))
+            process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=(os.name != "nt"))
         except OSError as exc:
             raise RuntimeError(f"Could not start {browser.label}: {exc}") from exc
         with self.lock:
-            self.status[account_id] = "Launch requested"
-        return f"Launch requested for {account_id}."
+            self.processes[account_id] = process
+            self.status[account_id] = self._process_status(process)
+        return f"Browser process started for {account_id}."
 
     def launch_all(self) -> None:
         def worker() -> None:
@@ -250,7 +252,16 @@ class Manager:
 
     def status_snapshot(self) -> dict[str, str]:
         with self.lock:
+            for account_id, process in self.processes.items():
+                self.status[account_id] = self._process_status(process)
             return dict(self.status)
+
+    @staticmethod
+    def _process_status(process: Any) -> str:
+        exit_code = process.poll()
+        if exit_code is None:
+            return "Browser process running"
+        return f"Browser process exited (code {exit_code})"
 
 
 class RequestHandler(BaseHTTPRequestHandler):

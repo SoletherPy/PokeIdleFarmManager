@@ -8,7 +8,7 @@ from pathlib import Path
 from threading import Thread
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pokeidle_farm_manager as manager
 
@@ -110,6 +110,17 @@ class ConfigTests(unittest.TestCase):
         command = launch.call_args.args[0]
         self.assertIn("-profile", command)
         self.assertIn("-no-remote", command)
+
+    def test_status_reports_the_latest_browser_process_without_profile_access(self):
+        app = manager.Manager()
+        app.config = manager.normalized_config({"game_url": "https://example.com", "browser": {"kind": "chrome", "path": "C:/chrome.exe"}})
+        process = MagicMock()
+        process.poll.return_value = None
+        with tempfile.TemporaryDirectory() as directory, patch.object(manager, "PROFILES_DIR", Path(directory)), patch("pokeidle_farm_manager.Path.is_file", return_value=True), patch("pokeidle_farm_manager.subprocess.Popen", return_value=process):
+            app.launch("main")
+        self.assertEqual(app.status_snapshot()["main"], "Browser process running")
+        process.poll.return_value = 0
+        self.assertEqual(app.status_snapshot()["main"], "Browser process exited (code 0)")
 
     def test_web_server_serves_ui_and_four_slots(self):
         manager.RequestHandler.manager = manager.Manager()
