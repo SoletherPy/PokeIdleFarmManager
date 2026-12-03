@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Local manager for four isolated PokeIdle browser profiles.">
+  <title>PokeIdle Farm Manager</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="page">
+    <header class="hero game-panel">
+      <div class="brand"><img class="brand-mark" src="assets/pokeidle/logo-bola-180.png" alt=""><div><p class="eyebrow">LOCAL BROWSER PROFILE MANAGER</p><h1>PokeIdle Farm Manager</h1></div></div>
+      <div class="header-controls"><span class="theme-badge">4 ISOLATED SESSIONS</span><button class="secondary" id="open-data" type="button">Open data folder</button></div>
+    </header>
+    <p class="lead">Four isolated browser sessions for one Main account and three Farm accounts. Credentials, cookies, and extensions stay in their own local profile directories.</p>
+    <section class="panel" aria-labelledby="settings-title">
+      <div class="section-heading"><div class="heading-title"><img class="section-icon" src="assets/pokeidle/menu-pokedex.png" alt=""><div><p class="eyebrow">CONFIGURATION</p><h2 id="settings-title">Launch settings</h2></div></div><button id="save" type="button">Save settings</button></div>
+      <div class="settings-grid">
+        <label class="wide">Official game URL<input id="game-url" type="url" placeholder="https://…" autocomplete="url"></label>
+        <div class="browser-field"><label>Browser<select id="browser-kind"></select></label><button class="secondary" id="detect-browser" type="button">Auto-detect</button></div>
+        <label>Browser executable<input id="browser-path" type="text" placeholder="Path to browser executable" spellcheck="false"></label>
+      </div>
+      <p class="hint">Choose Chrome, Edge, Brave, Chromium, or Firefox. A separate browser profile is created per account.</p>
+    </section>
+    <section aria-labelledby="accounts-title">
+      <div class="section-heading"><div class="heading-title"><img class="section-icon" src="assets/pokeidle/menu-mapa.png" alt=""><div><p class="eyebrow">SESSIONS</p><h2 id="accounts-title">Accounts</h2></div></div><button id="launch-all" type="button">Launch all 4</button></div>
+      <div class="account-grid" id="accounts"></div>
+    </section>
+    <section class="notice"><h2>Scope and safe use</h2><p>This application only opens isolated browser profiles. It does not automate gameplay, click in the game, read account credentials, inspect cookies, call game APIs, or bypass game rules. Install and configure any official game extension manually in each profile. Follow the game’s current rules and account policy.</p></section>
+  </main>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

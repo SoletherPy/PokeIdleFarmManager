@@ -1,0 +1,78 @@
+# PokeIdle Farm Manager
+
+A local Web UI that opens four isolated browser sessions: one **Main** account and three **Farm** accounts. Each session receives its own browser-profile directory, keeping logins, cookies, local storage, and extensions separate.
+
+## Highlights
+
+- Four fixed account slots: Main, Farm 1, Farm 2, and Farm 3
+- Browser support for Google Chrome, Microsoft Edge, Brave, Chromium, and Firefox
+- Windows, macOS, and Linux support
+- Responsive local Web UI; no third-party Python packages required
+- Configurable host and port, plus optional LAN access protection
+- Local-only configuration and profile storage
+
+## Quick start
+
+Install Python 3.10 or newer, then run:
+
+```bash
+python pokeidle_farm_manager.py
+```
+
+Windows users can also double-click `Launch_Manager.bat`. On macOS and Linux:
+
+```bash
+./launch_manager.sh
+```
+
+The app opens at [http://localhost:8765](http://localhost:8765). Select a supported browser executable, enter the official game URL, and save. Then launch each account and sign in manually.
+
+## Command-line options
+
+```text
+--host HOST           Bind to a specific interface (default: 127.0.0.1)
+--port PORT           Choose a port (default: 8765)
+--listen              Bind to all network interfaces (0.0.0.0)
+--access-token TOKEN  Require a token for the Web UI and API
+--no-browser          Do not open a tab automatically
+```
+
+Example: host the UI on port 9020 for another device on your local network:
+
+```bash
+python pokeidle_farm_manager.py --listen --port 9020 --access-token choose-a-long-random-token
+```
+
+The terminal prints the complete address to open. Keep the token private: it grants access to launch browser sessions on that computer.
+
+## Browser notes
+
+Chrome, Edge, Brave, and Chromium use their native separate user-data directories. Firefox uses its native separate profile directory. Install any permitted official game extension manually in every profile; extensions and logins are intentionally never copied between accounts.
+
+## Local data
+
+Settings and profiles stay on the computer:
+
+- Windows: `%APPDATA%\\PokeIdleFarmManager\\`
+- macOS: `~/Library/Application Support/PokeIdleFarmManager/`
+- Linux: `~/.config/PokeIdleFarmManager/` (or `$XDG_CONFIG_HOME`)
+
+Do not remove a profile folder if you want to retain that account's browser session.
+
+## Rules and responsible use
+
+Use only the official game URL and follow the game’s current rules, account policy.
+
+## Development
+
+No dependencies are needed. Run a basic check with:
+
+```bash
+python -m unittest discover -s tests
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and the source pages under [`wiki/`](wiki/).
+
+## License
+
+Released under the [MIT License](LICENSE).

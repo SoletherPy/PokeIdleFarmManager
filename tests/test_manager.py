@@ -1,0 +1,64 @@
+import tempfile
+import unittest
+from pathlib import Path
+from threading import Thread
+from urllib.request import urlopen
+from unittest.mock import patch
+
+import pokeidle_farm_manager as manager
+
+
+class ConfigTests(unittest.TestCase):
+    def test_default_has_main_and_three_farms(self):
+        config = manager.default_config()
+        self.assertEqual([item["id"] for item in config["accounts"]], ["main", "farm-1", "farm-2", "farm-3"])
+
+    def test_legacy_config_migrates_to_four_accounts(self):
+        config = manager.normalized_config({"chrome_path": "C:/chrome.exe", "accounts": [{"name": "Old farm"}]})
+        self.assertEqual(config["browser"]["path"], "C:/chrome.exe")
+        self.assertEqual(len(config["accounts"]), 4)
+        self.assertEqual(config["accounts"][0]["name"], "Main")
+        self.assertEqual(config["accounts"][1]["name"], "Old farm")
+
+    def test_url_validation(self):
+        self.assertTrue(manager.valid_game_url("https://example.com/play"))
+        self.assertFalse(manager.valid_game_url("example.com"))
+
+    def test_firefox_uses_isolated_profile(self):
+        app = manager.Manager()
+        app.config = manager.normalized_config({"game_url": "https://example.com", "browser": {"kind": "firefox", "path": "C:/firefox.exe"}})
+        with tempfile.TemporaryDirectory() as directory, patch.object(manager, "PROFILES_DIR", Path(directory)), patch("pokeidle_farm_manager.Path.is_file", return_value=True), patch("pokeidle_farm_manager.subprocess.Popen") as launch:
+            app.launch("main")
+        command = launch.call_args.args[0]
+        self.assertIn("-profile", command)
+        self.assertIn("-no-remote", command)
+
+    def test_web_server_serves_ui_and_four_slots(self):
+        manager.RequestHandler.manager = manager.Manager()
+        manager.RequestHandler.access_token = None
+        server = manager.ThreadingHTTPServer(("127.0.0.1", 0), manager.RequestHandler)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            port = server.server_address[1]
+            with urlopen(f"http://127.0.0.1:{port}/api/config") as response:
+                payload = response.read().decode("utf-8")
+            with urlopen(f"http://127.0.0.1:{port}/") as response:
+                page = response.read().decode("utf-8")
+            with urlopen(f"http://127.0.0.1:{port}/styles.css") as response:
+                stylesheet = response.read().decode("utf-8")
+            with urlopen(f"http://127.0.0.1:{port}/assets/pokeidle/logo-bola-180.png") as response:
+                logo = response.read()
+            self.assertIn('"main"', payload)
+            self.assertIn('"farm-3"', payload)
+            self.assertIn("PokeIdle Farm Manager", page)
+            self.assertIn("PokeIdle Barlow", stylesheet)
+            self.assertGreater(len(logo), 1_000)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+
+if __name__ == "__main__":
+    unittest.main()
