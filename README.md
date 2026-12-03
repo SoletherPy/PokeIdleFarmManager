@@ -13,6 +13,10 @@ Current version: **0.1.0**. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 - Configurable host and port, plus optional LAN access protection
 - Local-only configuration and profile storage
 
+## Dashboard preview
+
+![PokeIdle Farm Manager dashboard showing launch settings and four isolated account profiles](docs/images/dashboard-preview.png)
+
 ## Requirements
 
 - Python 3.10 or newer
