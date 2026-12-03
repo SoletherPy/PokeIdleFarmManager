@@ -19,12 +19,72 @@ class ConfigTests(unittest.TestCase):
         for relative_path in ("CHANGELOG.md", "CONTRIBUTING.md", "LOCALIZATION.md", "SECURITY.md", "LICENSE", "docs/images/dashboard-preview.png", "wiki"):
             self.assertTrue((root / relative_path).exists(), f"Missing README resource: {relative_path}")
 
+    def test_locale_bundles_share_the_english_source_keys(self):
+        root = Path(__file__).resolve().parents[1]
+        locale_dir = root / "web" / "locales"
+        english = json.loads((locale_dir / "en.json").read_text(encoding="utf-8"))
+        locale_names = json.loads((locale_dir / "index.json").read_text(encoding="utf-8"))
+        locale_files = {path.stem for path in locale_dir.glob("*.json") if path.name != "index.json"}
+        self.assertEqual(set(locale_names), locale_files)
+        self.assertIn("en", locale_names)
+        for locale in sorted(locale_files - {"en"}):
+            with self.subTest(locale=locale):
+                translated = json.loads((locale_dir / f"{locale}.json").read_text(encoding="utf-8"))
+                self.assertEqual(set(translated), set(english))
+                self.assertTrue(all(isinstance(value, str) and value for value in translated.values()))
+
+    def test_localization_ui_has_english_default_and_translatable_language_picker(self):
+        root = Path(__file__).resolve().parents[1]
+        page = (root / "web" / "index.html").read_text(encoding="utf-8")
+        app = (root / "web" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('<html lang="en">', page)
+        self.assertIn('id="language"', page)
+        self.assertIn('fetch("locales/index.json"', app)
+        self.assertIn('fetch("locales/en.json"', app)
+        self.assertIn("pokeidle-farm-manager-locale", app)
+
     def test_mobile_styles_keep_controls_touch_friendly(self):
         stylesheet = (Path(__file__).resolve().parents[1] / "web" / "styles.css").read_text(encoding="utf-8")
         self.assertIn("min-height: 44px", stylesheet)
         self.assertIn("@media (max-width: 680px)", stylesheet)
         self.assertIn("@media (max-width: 420px)", stylesheet)
         self.assertIn(".account-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }", stylesheet)
+        self.assertIn(":focus-visible", stylesheet)
+
+    def test_reset_config_endpoint_preserves_browser_profiles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path = root / "config.json"
+            profile_marker = root / "browser_profiles" / "main" / "keep.txt"
+            profile_marker.parent.mkdir(parents=True)
+            profile_marker.write_text("profile data", encoding="utf-8")
+            manager.RequestHandler.manager = manager.Manager()
+            manager.RequestHandler.manager.config = manager.normalized_config({
+                "game_url": "https://example.com/play",
+                "accounts": [{"id": "main", "name": "Custom Main"}],
+            })
+            manager.RequestHandler.access_token = None
+            expected = manager.normalized_config({})
+            server = manager.ThreadingHTTPServer(("127.0.0.1", 0), manager.RequestHandler)
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                request = Request(
+                    f"http://127.0.0.1:{server.server_address[1]}/api/config/reset",
+                    data=b"{}",
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with patch.object(manager, "CONFIG_PATH", config_path), patch.object(manager, "default_config", return_value=expected):
+                    with urlopen(request) as response:
+                        reset_config = json.loads(response.read().decode("utf-8"))
+                self.assertEqual(reset_config, expected)
+                self.assertEqual(json.loads(config_path.read_text(encoding="utf-8")), expected)
+                self.assertTrue(profile_marker.exists())
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
 
     def test_command_line_options_parse_host_port_and_token(self):
         with patch.object(manager.sys, "argv", ["pokeidle_farm_manager.py", "--host", "192.168.1.50", "--port", "9123", "--access-token", "test-token", "--no-browser"]):
@@ -167,16 +227,28 @@ class ConfigTests(unittest.TestCase):
             port = server.server_address[1]
             with urlopen(f"http://127.0.0.1:{port}/api/config") as response:
                 payload = response.read().decode("utf-8")
+            with urlopen(f"http://127.0.0.1:{port}/api/status") as response:
+                status = json.loads(response.read().decode("utf-8"))
             with urlopen(f"http://127.0.0.1:{port}/") as response:
                 page = response.read().decode("utf-8")
             with urlopen(f"http://127.0.0.1:{port}/styles.css") as response:
                 stylesheet = response.read().decode("utf-8")
+            with urlopen(f"http://127.0.0.1:{port}/locales/pt-BR.json") as response:
+                locale = json.loads(response.read().decode("utf-8"))
+                self.assertEqual(response.headers.get_content_type(), "application/json")
+            with urlopen(f"http://127.0.0.1:{port}/locales/index.json") as response:
+                locale_names = json.loads(response.read().decode("utf-8"))
             with urlopen(f"http://127.0.0.1:{port}/assets/pokeidle/logo-bola-180.png") as response:
                 logo = response.read()
             self.assertIn('"main"', payload)
             self.assertIn('"farm-3"', payload)
             self.assertIn("PokeIdle Farm Manager", page)
+            self.assertIn("id=\"about-dialog\"", page)
+            self.assertEqual(status["version"], manager.APP_VERSION)
+            self.assertEqual(status["data_directory"], str(manager.APP_DIR))
             self.assertIn("PokeIdle Barlow", stylesheet)
+            self.assertEqual(locale["language.label"], "Idioma")
+            self.assertEqual(locale_names["es"], "Español")
             self.assertGreater(len(logo), 1_000)
         finally:
             server.shutdown()

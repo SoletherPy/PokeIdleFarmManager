@@ -207,6 +207,13 @@ class Manager:
             save_config(config)
             return self.config.copy()
 
+    def reset_config(self) -> dict[str, Any]:
+        config = default_config()
+        with self.lock:
+            self.config = config
+            save_config(config)
+            return self.config.copy()
+
     def _prepared(self) -> tuple[str, str, BrowserSpec]:
         with self.lock:
             config = self.config.copy()
@@ -303,6 +310,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             ".html": "text/html; charset=utf-8",
             ".css": "text/css; charset=utf-8",
             ".js": "application/javascript; charset=utf-8",
+            ".json": "application/json; charset=utf-8",
             ".png": "image/png",
             ".woff2": "font/woff2",
         }
@@ -326,7 +334,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif parsed.path == "/api/config":
                 self._json(HTTPStatus.OK, self.manager.public_config())
             elif parsed.path == "/api/status":
-                self._json(HTTPStatus.OK, {"accounts": self.manager.status_snapshot(), "data_directory": str(APP_DIR)})
+                self._json(HTTPStatus.OK, {
+                    "accounts": self.manager.status_snapshot(),
+                    "data_directory": str(APP_DIR),
+                    "version": APP_VERSION,
+                })
             elif parsed.path == "/api/browsers":
                 self._json(HTTPStatus.OK, {"browsers": [{"key": item.key, "label": item.label} for item in BROWSERS.values()]})
             else:
@@ -347,6 +359,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             body = self._read_json()
             if parsed.path == "/api/config":
                 self._json(HTTPStatus.OK, self.manager.update_config(body))
+            elif parsed.path == "/api/config/reset":
+                self._json(HTTPStatus.OK, self.manager.reset_config())
             elif parsed.path == "/api/launch":
                 self._json(HTTPStatus.OK, {"message": self.manager.launch(str(body.get("account_id", "")))})
             elif parsed.path == "/api/launch-all":

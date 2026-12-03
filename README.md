@@ -12,8 +12,10 @@ Current version: **0.1.0**. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 - Browser support for Google Chrome, Microsoft Edge, Brave, Chromium, and Firefox
 - Windows, macOS, and Linux support
 - Responsive local Web UI; no third-party Python packages required
+- English, Brazilian Portuguese, and Spanish interface languages
 - Configurable host and port, plus optional LAN access protection
 - Local-only configuration and profile storage
+- About/help details and a settings reset that preserves browser profiles
 
 ## Dashboard preview
 
@@ -132,6 +134,7 @@ Settings and profiles stay on the computer:
 - Linux: `~/.config/PokeIdleFarmManager/` (or `$XDG_CONFIG_HOME`)
 
 Do not remove a profile folder if you want to retain that account's browser session.
+The dashboard's **Reset settings** action clears only the saved game URL, browser choice, and account names after confirmation; it never deletes browser profiles.
 
 ## Troubleshooting
 
