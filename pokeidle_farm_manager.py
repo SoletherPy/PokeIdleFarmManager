@@ -106,9 +106,10 @@ def browser_candidates() -> dict[str, list[Path | str]]:
     }
 
 
-def find_browser(preferred: str = "") -> tuple[str, str]:
+def find_browser(preferred: str = "", allow_fallback: bool = True) -> tuple[str, str]:
     order = [preferred] if preferred in BROWSERS else []
-    order.extend(key for key in BROWSERS if key not in order)
+    if allow_fallback:
+        order.extend(key for key in BROWSERS if key not in order)
     candidates = browser_candidates()
     for key in order:
         for candidate in candidates[key]:
@@ -342,10 +343,20 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.manager.launch_all()
                 self._json(HTTPStatus.ACCEPTED, {"message": "Launch requested for all four accounts."})
             elif parsed.path == "/api/detect-browser":
-                kind, executable = find_browser(str(body.get("kind", "")))
+                requested_kind = str(body.get("kind", "")).lower()
+                if requested_kind not in BROWSERS:
+                    raise ValueError("Choose a supported browser before auto-detecting it.")
+                kind, executable = find_browser(requested_kind, allow_fallback=False)
                 if not executable:
-                    raise ValueError("No supported browser executable was found automatically.")
-                self._json(HTTPStatus.OK, {"kind": kind, "path": executable})
+                    raise ValueError(
+                        f"Could not find {BROWSERS[requested_kind].label} automatically. "
+                        "Enter its executable path manually or choose a different browser."
+                    )
+                self._json(HTTPStatus.OK, {
+                    "kind": kind,
+                    "path": executable,
+                    "message": f"Found {BROWSERS[kind].label}. Save settings to keep this path.",
+                })
             elif parsed.path == "/api/open-folder":
                 account_id = str(body.get("account_id", ""))
                 path = APP_DIR if body.get("scope") == "data" else PROFILES_DIR / account_id

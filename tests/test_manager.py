@@ -1,17 +1,69 @@
 import tempfile
 import unittest
+import json
 from errno import EADDRINUSE
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from threading import Thread
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 from unittest.mock import patch
 
 import pokeidle_farm_manager as manager
 
 
 class ConfigTests(unittest.TestCase):
+    def test_browser_detection_endpoint_reports_the_selected_browser(self):
+        manager.RequestHandler.manager = manager.Manager()
+        manager.RequestHandler.access_token = None
+        server = manager.ThreadingHTTPServer(("127.0.0.1", 0), manager.RequestHandler)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            request = Request(
+                f"http://127.0.0.1:{server.server_address[1]}/api/detect-browser",
+                data=json.dumps({"kind": "firefox"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with patch.object(manager, "find_browser", return_value=("firefox", "C:/Program Files/Mozilla Firefox/firefox.exe")) as find:
+                with urlopen(request) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+            find.assert_called_once_with("firefox", allow_fallback=False)
+            self.assertEqual(payload["kind"], "firefox")
+            self.assertIn("Found Mozilla Firefox", payload["message"])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+    def test_browser_detection_endpoint_explains_when_a_browser_is_missing(self):
+        manager.RequestHandler.manager = manager.Manager()
+        manager.RequestHandler.access_token = None
+        server = manager.ThreadingHTTPServer(("127.0.0.1", 0), manager.RequestHandler)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            request = Request(
+                f"http://127.0.0.1:{server.server_address[1]}/api/detect-browser",
+                data=json.dumps({"kind": "firefox"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with patch.object(manager, "find_browser", return_value=("firefox", "")):
+                with self.assertRaises(HTTPError) as error:
+                    urlopen(request)
+            payload = json.loads(error.exception.read().decode("utf-8"))
+            self.assertEqual(error.exception.code, 400)
+            self.assertIn("Could not find Mozilla Firefox", payload["error"])
+            self.assertIn("Enter its executable path manually", payload["error"])
+            error.exception.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
     def test_busy_port_has_a_friendly_startup_message(self):
         with patch.object(manager, "ThreadingHTTPServer", side_effect=OSError(EADDRINUSE, "Address already in use")), self.assertRaises(SystemExit) as exit_code:
             manager.create_server("127.0.0.1", 8765)

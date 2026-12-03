@@ -66,7 +66,7 @@ The terminal prints the complete address to open. Keep the token private: it gra
 
 ## Browser notes
 
-Chrome, Edge, Brave, and Chromium use their native separate user-data directories. Firefox uses its native separate profile directory. Install any permitted official game extension manually in every profile; extensions and logins are intentionally never copied between accounts.
+Chrome, Edge, Brave, and Chromium use their native separate user-data directories. Firefox uses its native separate profile directory. Auto-detect checks only the browser selected in the Web UI; if it is not found, enter the executable path manually or select a different installed browser. Install any permitted official game extension manually in every profile; extensions and logins are intentionally never copied between accounts.
 
 ## Local data
 
