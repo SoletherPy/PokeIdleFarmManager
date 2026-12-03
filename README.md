@@ -27,7 +27,7 @@ Windows users can also double-click `Launch_Manager.bat`. On macOS and Linux:
 ./launch_manager.sh
 ```
 
-The app opens at [http://localhost:8765](http://localhost:8765). Select a supported browser executable, enter the official game URL, and save. Then launch each account and sign in manually.
+The app opens at [http://localhost:8765](http://localhost:8765). Select a supported browser executable, enter the official game URL, and save. Then launch each account and sign in manually. If port 8765 is already in use, choose another one, for example `python pokeidle_farm_manager.py --port 8766`.
 
 ## Automatic updates
 

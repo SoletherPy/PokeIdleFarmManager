@@ -7,6 +7,7 @@ This utility does not automate gameplay or communicate with PokeIdle.
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import platform
@@ -370,6 +371,21 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def create_server(host: str, port: int) -> ThreadingHTTPServer:
+    """Create the local server with a clear message for startup failures."""
+    try:
+        return ThreadingHTTPServer((host, port), RequestHandler)
+    except OSError as exc:
+        if exc.errno == errno.EADDRINUSE:
+            message = (
+                f"Port {port} is already in use. Close the other application or start "
+                f"{APP_NAME} with --port {port + 1}."
+            )
+        else:
+            message = f"Could not start {APP_NAME} on {host}:{port}: {exc.strerror or exc}."
+        raise SystemExit(message) from None
+
+
 def main() -> None:
     args = parse_args()
     if not 1 <= args.port <= 65535:
@@ -377,7 +393,7 @@ def main() -> None:
     host = "0.0.0.0" if args.listen else args.host
     RequestHandler.manager = Manager()
     RequestHandler.access_token = args.access_token
-    server = ThreadingHTTPServer((host, args.port), RequestHandler)
+    server = create_server(host, args.port)
     display_host = "localhost" if host in {"127.0.0.1", "0.0.0.0"} else host
     url = f"http://{display_host}:{args.port}/"
     if args.access_token:

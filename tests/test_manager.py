@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from errno import EADDRINUSE
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -11,6 +12,12 @@ import pokeidle_farm_manager as manager
 
 
 class ConfigTests(unittest.TestCase):
+    def test_busy_port_has_a_friendly_startup_message(self):
+        with patch.object(manager, "ThreadingHTTPServer", side_effect=OSError(EADDRINUSE, "Address already in use")), self.assertRaises(SystemExit) as exit_code:
+            manager.create_server("127.0.0.1", 8765)
+        self.assertIn("Port 8765 is already in use", str(exit_code.exception))
+        self.assertIn("--port 8766", str(exit_code.exception))
+
     def test_version_option_uses_single_application_version(self):
         output = StringIO()
         with patch.object(manager.sys, "argv", ["pokeidle_farm_manager.py", "--version"]), redirect_stdout(output), self.assertRaises(SystemExit) as exit_code:
