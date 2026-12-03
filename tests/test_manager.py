@@ -14,6 +14,11 @@ import pokeidle_farm_manager as manager
 
 
 class ConfigTests(unittest.TestCase):
+    def test_readme_references_existing_public_resources(self):
+        root = Path(__file__).resolve().parents[1]
+        for relative_path in ("CHANGELOG.md", "CONTRIBUTING.md", "LOCALIZATION.md", "SECURITY.md", "LICENSE", "docs/images/dashboard-preview.png", "wiki"):
+            self.assertTrue((root / relative_path).exists(), f"Missing README resource: {relative_path}")
+
     def test_mobile_styles_keep_controls_touch_friendly(self):
         stylesheet = (Path(__file__).resolve().parents[1] / "web" / "styles.css").read_text(encoding="utf-8")
         self.assertIn("min-height: 44px", stylesheet)

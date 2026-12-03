@@ -1,5 +1,7 @@
 # PokeIdle Farm Manager
 
+[![CI](https://github.com/SoletherPy/PokeIdleFarmManager/actions/workflows/ci.yml/badge.svg)](https://github.com/SoletherPy/PokeIdleFarmManager/actions/workflows/ci.yml)
+
 A local Web UI that opens four isolated browser sessions: one **Main** account and three **Farm** accounts. Each session receives its own browser-profile directory, keeping logins, cookies, local storage, and extensions separate.
 
 Current version: **0.1.0**. See [CHANGELOG.md](CHANGELOG.md) for release notes.
@@ -25,17 +27,25 @@ Current version: **0.1.0**. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Install and run
 
-Clone the official repository to receive automatic updates:
+### Clone from GitHub (recommended)
+
+Cloning the official repository enables automatic updates:
 
 ```bash
 git clone https://github.com/SoletherPy/PokeIdleFarmManager.git
 cd PokeIdleFarmManager
 ```
 
-Then start the manager:
+Start the manager with the option that matches your platform:
+
+```bat
+:: Windows Command Prompt
+py pokeidle_farm_manager.py
+```
 
 ```bash
-python pokeidle_farm_manager.py
+# macOS or Linux
+python3 pokeidle_farm_manager.py
 ```
 
 On Windows, you can also double-click `Launch_Manager.bat`. On macOS and Linux, make the launcher executable once and start it:
@@ -45,7 +55,18 @@ chmod +x launch_manager.sh
 ./launch_manager.sh
 ```
 
-The app opens at [http://localhost:8765](http://localhost:8765). Select a supported browser executable, enter the official game URL, and save. Then launch each account and sign in manually.
+### Download a ZIP
+
+[Download the latest source ZIP](https://github.com/SoletherPy/PokeIdleFarmManager/archive/refs/heads/main.zip), extract it, and run the same platform command above from the extracted folder. ZIP downloads work normally but do not receive automatic updates.
+
+### First-time setup
+
+1. Open the dashboard at [http://localhost:8765](http://localhost:8765).
+2. Enter the official game URL.
+3. Select a browser and use **Auto-detect**, or enter the browser executable path manually.
+4. Select **Save settings**.
+5. Launch each account profile and sign in separately in its browser window.
+6. Install and configure any permitted extension separately in each browser profile.
 
 ## Automatic updates
 
@@ -56,8 +77,15 @@ The check runs only when Git is installed, the remote is exactly `https://github
 To skip the check for one launch:
 
 ```bat
+:: Windows Command Prompt
 set POKEIDLE_MANAGER_SKIP_UPDATE=1
 Launch_Manager.bat
+```
+
+```powershell
+# Windows PowerShell
+$env:POKEIDLE_MANAGER_SKIP_UPDATE = "1"
+.\Launch_Manager.bat
 ```
 
 ```bash
@@ -70,27 +98,36 @@ POKEIDLE_MANAGER_SKIP_UPDATE=1 ./launch_manager.sh
 --host HOST           Bind to a specific interface (default: 127.0.0.1)
 --port PORT           Choose a port (default: 8765)
 --listen              Bind to all network interfaces (0.0.0.0)
---access-token TOKEN  Require a token for the Web UI and API
---no-browser          Do not open a tab automatically
+--access-token TOKEN  Protect the Web UI/API when sharing it on a network
+--no-browser          Do not open the Web UI automatically
 ```
 
-Example: host the UI on port 9020 for another device on your local network:
+### Access from a trusted local network
+
+Use `--listen` only on a trusted local network. An access token is technically optional, but strongly recommended because anyone who can open the dashboard can ask the computer to launch a browser profile.
 
 ```bash
 python pokeidle_farm_manager.py --listen --port 9020 --access-token choose-a-long-random-token
 ```
 
-The terminal prints the complete address to open. Keep the token private: it grants access to launch browser sessions on that computer.
+The terminal prints the complete address, including the token. Treat it as private: do not share it, include it in screenshots, or leave it in browser history on a shared device. Never expose the manager directly to the public internet. See [SECURITY.md](SECURITY.md) for more detail.
 
-## Browser notes
+## Browser profiles and extensions
 
-Chrome, Edge, Brave, and Chromium use their native separate user-data directories. Firefox uses its native separate profile directory. Auto-detect checks only the browser selected in the Web UI; if it is not found, enter the executable path manually or select a different installed browser. Account status reports the most recent browser process launched by the manager and never reads profile data, cookies, or credentials. Install any permitted official game extension manually in every profile; extensions and logins are intentionally never copied between accounts.
+| Browser | Isolated session method |
+| --- | --- |
+| Chrome, Edge, Brave, Chromium | Separate native user-data directory per account |
+| Firefox | Separate native profile directory per account |
+
+Auto-detect checks only the browser selected in the Web UI; if it is not found, enter the executable path manually or select a different installed browser. Account status reports the most recent browser process launched by the manager and never reads profile data, cookies, or credentials.
+
+Each profile requires its own manual sign-in. Any permitted extension must be installed and configured separately inside every profile; extensions and logins are intentionally never copied between accounts.
 
 ## Local data
 
 Settings and profiles stay on the computer:
 
-- Windows: `%APPDATA%\\PokeIdleFarmManager\\`
+- Windows: `%APPDATA%\PokeIdleFarmManager\`
 - macOS: `~/Library/Application Support/PokeIdleFarmManager/`
 - Linux: `~/.config/PokeIdleFarmManager/` (or `$XDG_CONFIG_HOME`)
 
@@ -102,8 +139,17 @@ Do not remove a profile folder if you want to retain that account's browser sess
 | --- | --- |
 | Port 8765 is already in use | Start with another port, for example `python pokeidle_farm_manager.py --port 8766`. |
 | Auto-detect cannot find a browser | Select the correct browser in the dashboard and enter its executable path manually. |
-| The launcher does not update | Automatic updates require a clean Git clone with the official remote. Local edits, a ZIP download, missing Git, or no network connection safely skip the check. |
+| The launcher does not update | Automatic updates require a clean Git clone with the official remote. ZIP downloads, missing Git, and no network connection safely skip the check. |
+| Local changes prevent updates | Run `git status`, then commit your own work or use Git's stash workflow before starting the launcher again. Do not delete browser profiles to resolve an update problem. |
 | A browser process exited | The status reflects only the most recent browser process launched by the manager. Open the profile folder or launch it again if needed. |
+
+## Help and community
+
+- Report bugs or propose features through [GitHub Issues](https://github.com/SoletherPy/PokeIdleFarmManager/issues). Do not post passwords, cookies, tokens, profile folders, or personal data.
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+- Help translate the project through [LOCALIZATION.md](LOCALIZATION.md). Brazilian Portuguese (`pt-BR`), Spanish (`es`), and additional locales are welcome.
+- Browse the setup and safety pages in the [Wiki source](wiki/).
+- Report security concerns privately as described in [SECURITY.md](SECURITY.md).
 
 ## Development
 
@@ -114,7 +160,7 @@ python -m unittest discover -s tests
 python pokeidle_farm_manager.py --version
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md), [LOCALIZATION.md](LOCALIZATION.md), [SECURITY.md](SECURITY.md), [NOTICE.md](NOTICE.md), and the source pages under [`wiki/`](wiki/).
+Continuous integration runs the automated checks on Windows, macOS, and Linux. Community reports from those platforms are welcome.
 
 ## License
 

@@ -4,7 +4,7 @@ Thank you for improving PokeIdle Farm Manager.
 
 ## Ground rules
 
-- Keep the project a browser-profile manager. Do not add credential extraction, cookie inspection
+- Keep the project a browser-profile manager. Do not add gameplay control, game API calls, credential extraction, cookie inspection, or features that evade game controls.
 - Keep English as the canonical source language for user-interface text and documentation.
 - Community translations are welcome. Brazilian Portuguese (`pt-BR`) and Spanish (`es`) are the first requested locales; other languages are welcome too.
 - Preserve support for Windows, macOS, and Linux when changing browser launch behavior.

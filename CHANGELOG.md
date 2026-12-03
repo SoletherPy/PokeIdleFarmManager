@@ -2,6 +2,17 @@
 
 All notable changes to PokeIdle Farm Manager are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Browser process status, safe launcher updates, clearer browser detection feedback, and friendly busy-port recovery guidance.
+- Community contribution templates, localization guidance, mobile dashboard refinements, and a dashboard preview.
+
+### Changed
+
+- Expanded installation, setup, security, update, troubleshooting, and support documentation.
+
 ## [0.1.0] - 2026-12-03
 
 ### Added
