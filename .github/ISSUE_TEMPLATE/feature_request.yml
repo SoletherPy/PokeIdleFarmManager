@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest a scoped improvement to the browser-profile manager.
+title: "[Feature]: "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This project manages isolated browser profiles only. Requests for gameplay actions, game API calls, credential access, or input automation are out of scope.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem to solve
+      description: Explain the browser-profile management problem.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

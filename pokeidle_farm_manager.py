@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, urlparse
 
 APP_NAME = "PokeIdle Farm Manager"
 APP_SLUG = "PokeIdleFarmManager"
+APP_VERSION = "0.1.0"
 DEFAULT_PORT = 8765
 APP_ROOT = Path(__file__).resolve().parent
 WEB_DIR = APP_ROOT / "web"
@@ -360,6 +361,7 @@ class RequestHandler(BaseHTTPRequestHandler):
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Launch PokeIdle browser profiles through a local Web UI.")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {APP_VERSION}")
     parser.add_argument("--host", default="127.0.0.1", help="Host interface to bind (default: 127.0.0.1).")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"TCP port to use (default: {DEFAULT_PORT}).")
     parser.add_argument("--listen", action="store_true", help="Listen on all network interfaces (0.0.0.0).")

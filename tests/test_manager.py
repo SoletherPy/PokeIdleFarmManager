@@ -1,5 +1,7 @@
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from threading import Thread
 from urllib.request import urlopen
@@ -9,6 +11,13 @@ import pokeidle_farm_manager as manager
 
 
 class ConfigTests(unittest.TestCase):
+    def test_version_option_uses_single_application_version(self):
+        output = StringIO()
+        with patch.object(manager.sys, "argv", ["pokeidle_farm_manager.py", "--version"]), redirect_stdout(output), self.assertRaises(SystemExit) as exit_code:
+            manager.parse_args()
+        self.assertEqual(exit_code.exception.code, 0)
+        self.assertIn(manager.APP_VERSION, output.getvalue())
+
     def test_launchers_use_safe_official_update_checks(self):
         root = Path(__file__).resolve().parents[1]
         windows_launcher = (root / "Launch_Manager.bat").read_text(encoding="utf-8")

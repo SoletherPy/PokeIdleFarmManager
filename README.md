@@ -2,6 +2,8 @@
 
 A local Web UI that opens four isolated browser sessions: one **Main** account and three **Farm** accounts. Each session receives its own browser-profile directory, keeping logins, cookies, local storage, and extensions separate.
 
+Current version: **0.1.0**. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+
 ## Highlights
 
 - Four fixed account slots: Main, Farm 1, Farm 2, and Farm 3
@@ -86,6 +88,7 @@ No dependencies are needed. Run a basic check with:
 
 ```bash
 python -m unittest discover -s tests
+python pokeidle_farm_manager.py --version
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and the source pages under [`wiki/`](wiki/).

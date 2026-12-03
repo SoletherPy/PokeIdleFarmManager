@@ -1,0 +1,51 @@
+name: Bug report
+description: Report a reproducible problem with PokeIdle Farm Manager.
+title: "[Bug]: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve the manager. Do not include passwords, access tokens, cookies, profile directories, or other private account data.
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Run `python pokeidle_farm_manager.py --version`.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start the manager...
+        2. Open...
+        3. See error...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior and safe logs
+      description: Remove private URLs, tokens, account names, and filesystem paths before posting.
+    validations:
+      required: true
