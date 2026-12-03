@@ -14,6 +14,27 @@ import pokeidle_farm_manager as manager
 
 
 class ConfigTests(unittest.TestCase):
+    def test_command_line_options_parse_host_port_and_token(self):
+        with patch.object(manager.sys, "argv", ["pokeidle_farm_manager.py", "--host", "192.168.1.50", "--port", "9123", "--access-token", "test-token", "--no-browser"]):
+            args = manager.parse_args()
+        self.assertEqual(args.host, "192.168.1.50")
+        self.assertEqual(args.port, 9123)
+        self.assertEqual(args.access_token, "test-token")
+        self.assertTrue(args.no_browser)
+        self.assertFalse(args.listen)
+
+    def test_listen_mode_binds_all_interfaces_and_preserves_token(self):
+        server = MagicMock()
+        server.serve_forever.side_effect = KeyboardInterrupt
+        output = StringIO()
+        with patch.object(manager.sys, "argv", ["pokeidle_farm_manager.py", "--host", "127.0.0.9", "--port", "9123", "--listen", "--access-token", "test-token", "--no-browser"]), patch.object(manager, "create_server", return_value=server) as create, patch.object(manager.webbrowser, "open") as open_browser, redirect_stdout(output):
+            manager.main()
+        create.assert_called_once_with("0.0.0.0", 9123)
+        self.assertEqual(manager.RequestHandler.access_token, "test-token")
+        open_browser.assert_not_called()
+        server.server_close.assert_called_once()
+        self.assertIn("Shutting down.", output.getvalue())
+
     def test_browser_detection_endpoint_reports_the_selected_browser(self):
         manager.RequestHandler.manager = manager.Manager()
         manager.RequestHandler.access_token = None
@@ -86,6 +107,8 @@ class ConfigTests(unittest.TestCase):
             self.assertIn("POKEIDLE_MANAGER_SKIP_UPDATE", launcher)
             self.assertIn("git fetch", launcher)
             self.assertIn("git merge --ff-only", launcher)
+        self.assertIn("py pokeidle_farm_manager.py %*", windows_launcher)
+        self.assertIn('exec python3 pokeidle_farm_manager.py "$@"', unix_launcher)
 
     def test_default_has_main_and_three_farms(self):
         config = manager.default_config()
