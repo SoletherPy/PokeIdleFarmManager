@@ -27,6 +27,23 @@ Windows users can also double-click `Launch_Manager.bat`. On macOS and Linux:
 
 The app opens at [http://localhost:8765](http://localhost:8765). Select a supported browser executable, enter the official game URL, and save. Then launch each account and sign in manually.
 
+## Automatic updates
+
+When the bundled Windows or macOS/Linux launcher runs from a clean Git clone of the official repository, it checks `origin/main` at startup and installs available updates with a fast-forward merge.
+
+The check runs only when Git is installed, the remote is exactly `https://github.com/SoletherPy/PokeIdleFarmManager.git`, and there are no local changes. It is skipped safely when offline, when Git is unavailable, or when the project folder has been edited. Running `python pokeidle_farm_manager.py` directly never updates files.
+
+To skip the check for one launch:
+
+```bat
+set POKEIDLE_MANAGER_SKIP_UPDATE=1
+Launch_Manager.bat
+```
+
+```bash
+POKEIDLE_MANAGER_SKIP_UPDATE=1 ./launch_manager.sh
+```
+
 ## Command-line options
 
 ```text

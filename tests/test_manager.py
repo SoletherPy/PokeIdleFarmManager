@@ -9,6 +9,16 @@ import pokeidle_farm_manager as manager
 
 
 class ConfigTests(unittest.TestCase):
+    def test_launchers_use_safe_official_update_checks(self):
+        root = Path(__file__).resolve().parents[1]
+        windows_launcher = (root / "Launch_Manager.bat").read_text(encoding="utf-8")
+        unix_launcher = (root / "launch_manager.sh").read_text(encoding="utf-8")
+        for launcher in (windows_launcher, unix_launcher):
+            self.assertIn("https://github.com/SoletherPy/PokeIdleFarmManager.git", launcher)
+            self.assertIn("POKEIDLE_MANAGER_SKIP_UPDATE", launcher)
+            self.assertIn("git fetch", launcher)
+            self.assertIn("git merge --ff-only", launcher)
+
     def test_default_has_main_and_three_farms(self):
         config = manager.default_config()
         self.assertEqual([item["id"] for item in config["accounts"]], ["main", "farm-1", "farm-2", "farm-3"])
