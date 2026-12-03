@@ -13,21 +13,35 @@ Current version: **0.1.0**. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 - Configurable host and port, plus optional LAN access protection
 - Local-only configuration and profile storage
 
-## Quick start
+## Requirements
 
-Install Python 3.10 or newer, then run:
+- Python 3.10 or newer
+- Google Chrome, Microsoft Edge, Brave, Chromium, or Mozilla Firefox
+- Git, optional but required for automatic updates
+
+## Install and run
+
+Clone the official repository to receive automatic updates:
+
+```bash
+git clone https://github.com/SoletherPy/PokeIdleFarmManager.git
+cd PokeIdleFarmManager
+```
+
+Then start the manager:
 
 ```bash
 python pokeidle_farm_manager.py
 ```
 
-Windows users can also double-click `Launch_Manager.bat`. On macOS and Linux:
+On Windows, you can also double-click `Launch_Manager.bat`. On macOS and Linux, make the launcher executable once and start it:
 
 ```bash
+chmod +x launch_manager.sh
 ./launch_manager.sh
 ```
 
-The app opens at [http://localhost:8765](http://localhost:8765). Select a supported browser executable, enter the official game URL, and save. Then launch each account and sign in manually. If port 8765 is already in use, choose another one, for example `python pokeidle_farm_manager.py --port 8766`.
+The app opens at [http://localhost:8765](http://localhost:8765). Select a supported browser executable, enter the official game URL, and save. Then launch each account and sign in manually.
 
 ## Automatic updates
 
@@ -78,9 +92,14 @@ Settings and profiles stay on the computer:
 
 Do not remove a profile folder if you want to retain that account's browser session.
 
-## Rules and responsible use
+## Troubleshooting
 
-Use only the official game URL and follow the game’s current rules, account policy.
+| Problem | What to do |
+| --- | --- |
+| Port 8765 is already in use | Start with another port, for example `python pokeidle_farm_manager.py --port 8766`. |
+| Auto-detect cannot find a browser | Select the correct browser in the dashboard and enter its executable path manually. |
+| The launcher does not update | Automatic updates require a clean Git clone with the official remote. Local edits, a ZIP download, missing Git, or no network connection safely skip the check. |
+| A browser process exited | The status reflects only the most recent browser process launched by the manager. Open the profile folder or launch it again if needed. |
 
 ## Development
 
@@ -91,7 +110,7 @@ python -m unittest discover -s tests
 python pokeidle_farm_manager.py --version
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and the source pages under [`wiki/`](wiki/).
+See [CONTRIBUTING.md](CONTRIBUTING.md), [LOCALIZATION.md](LOCALIZATION.md), [SECURITY.md](SECURITY.md), [NOTICE.md](NOTICE.md), and the source pages under [`wiki/`](wiki/).
 
 ## License
 
