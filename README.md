@@ -151,7 +151,7 @@ The dashboard's **Reset settings** action clears only the saved game URL, browse
 - Report bugs or propose features through [GitHub Issues](https://github.com/SoletherPy/PokeIdleFarmManager/issues). Do not post passwords, cookies, tokens, profile folders, or personal data.
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 - Help translate the project through [LOCALIZATION.md](LOCALIZATION.md). Brazilian Portuguese (`pt-BR`), Spanish (`es`), and additional locales are welcome.
-- Browse the setup and safety pages in the [Wiki source](wiki/).
+- Browse the setup and safety pages in the [project Wiki](https://github.com/SoletherPy/PokeIdleFarmManager/wiki); source Markdown is kept in [wiki/](wiki/).
 - Report security concerns privately as described in [SECURITY.md](SECURITY.md).
 
 ## Development
