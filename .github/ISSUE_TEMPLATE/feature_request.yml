@@ -1,17 +1,17 @@
 name: Feature request
-description: Suggest a scoped improvement to the browser-profile manager.
+description: Suggest a scoped improvement to the Electron desktop client.
 title: "[Feature]: "
 labels: [enhancement]
 body:
   - type: markdown
     attributes:
       value: |
-        This project manages isolated browser profiles only. Requests for gameplay actions, game API calls, credential access, or input automation are out of scope.
+        This project is an Electron desktop client.
   - type: textarea
     id: problem
     attributes:
       label: Problem to solve
-      description: Explain the browser-profile management problem.
+      description: Explain the desktop-client problem to solve.
     validations:
       required: true
   - type: textarea

@@ -10,3 +10,4 @@ venv/
 work/
 reference/
 agents/
+node_modules/

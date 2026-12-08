@@ -8,6 +8,6 @@ Security fixes are applied to the latest version on the default branch.
 
 Please do not post security vulnerabilities in public issues. Contact the repository maintainer privately with a concise description, reproduction steps, and impact. Allow a reasonable time for a fix before public disclosure.
 
-## Network safety
+## Local data
 
-The server binds to `127.0.0.1` by default. `--listen` exposes launch controls to the local network; use it only with a strong `--access-token` and a trusted network. Never expose this local tool directly to the public internet.
+The desktop client stores settings and persistent account sessions on the local computer. Do not share its application data directory, as it may contain account session data. The client does not provide a network-accessible management server.

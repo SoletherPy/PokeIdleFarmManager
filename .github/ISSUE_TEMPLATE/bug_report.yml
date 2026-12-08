@@ -11,8 +11,8 @@ body:
     id: version
     attributes:
       label: App version
-      description: Run `python pokeidle_farm_manager.py --version`.
-      placeholder: "0.1.0"
+      description: Find the version in the app's About panel.
+      placeholder: "0.2.0"
     validations:
       required: true
   - type: dropdown

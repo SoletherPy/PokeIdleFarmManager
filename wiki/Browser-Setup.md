@@ -1,5 +1,5 @@
-# Browser setup
+# Account setup
 
-Choose the installed executable for Chrome, Edge, Brave, Chromium, or Firefox. The manager creates a dedicated local profile for each account slot. This means account cookies, logins, and extensions stay separated.
+The Electron client embeds Chromium and creates a separate persistent storage partition for Main, Farm 1, Farm 2, and Farm 3. Sign in to each account separately; cookies, logins, and local storage are not shared across sessions.
 
-Install an official, permitted game extension manually inside each profile. Do not copy private credentials or modify an extension to defeat game controls.
+Do not copy private credentials or session data between accounts.
