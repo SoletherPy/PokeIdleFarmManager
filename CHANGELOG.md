@@ -4,6 +4,8 @@ All notable changes to PokeIdle Farm Manager are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-08
+
 ### Added
 
 - Windows NSIS, Linux AppImage, and unsigned macOS DMG/ZIP releases; Windows and Linux builds use integrated GitHub Releases auto-updates.
