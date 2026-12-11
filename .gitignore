@@ -11,3 +11,12 @@ work/
 reference/
 agents/
 node_modules/
+
+# Release and editor artifacts
+release-assets/
+*.tmp
+*.corrupt-*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
