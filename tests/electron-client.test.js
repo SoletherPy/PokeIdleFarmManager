@@ -320,7 +320,8 @@ test(
       const env = { ...process.env, POKEIDLE_DATA_DIR: tmpDir };
       delete env.ELECTRON_RUN_AS_NODE;
 
-      const res = spawnSync(electronBinary, ['.', '--smoke-test'], {
+      const linuxSandboxArgs = process.platform === 'linux' ? ['--no-sandbox'] : [];
+      const res = spawnSync(electronBinary, [...linuxSandboxArgs, '.', '--smoke-test'], {
         cwd: ROOT_DIR,
         encoding: 'utf8',
         env,
@@ -485,7 +486,8 @@ test(
       const env = { ...process.env, POKEIDLE_DATA_DIR: tmpDir };
       delete env.ELECTRON_RUN_AS_NODE;
 
-      const res = spawnSync(electronBinary, [scriptPath], {
+      const linuxSandboxArgs = process.platform === 'linux' ? ['--no-sandbox'] : [];
+      const res = spawnSync(electronBinary, [...linuxSandboxArgs, scriptPath], {
         cwd: ROOT_DIR,
         encoding: 'utf8',
         env,
