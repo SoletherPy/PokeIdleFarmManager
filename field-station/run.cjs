@@ -13,8 +13,9 @@ function launch(args, profile, reportPrefix) {
   delete env.POKEIDLE_SMOKE_TEST;
   if (profile) env.POKEIDLE_DATA_DIR = profile;
   const executable = require('electron');
+  const electronArgs = process.platform === 'linux' && reportPrefix ? ['--no-sandbox', ...args] : args;
   if (!reportPrefix) {
-    const result = spawnSync(executable, args, { cwd: project, env, stdio: 'inherit' });
+    const result = spawnSync(executable, electronArgs, { cwd: project, env, stdio: 'inherit' });
     if (result.error) throw result.error;
     return result.status ?? 1;
   }
@@ -22,7 +23,7 @@ function launch(args, profile, reportPrefix) {
   const log = fs.openSync(logPath, 'w');
   let result;
   try {
-    result = spawnSync(executable, args, {
+    result = spawnSync(executable, electronArgs, {
       cwd: project, env, stdio: ['ignore', log, log], timeout: 60000,
     });
   } finally {
