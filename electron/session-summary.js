@@ -1,0 +1,118 @@
+'use strict';
+
+const MIN_RATE_DURATION_MS = 60_000;
+
+function createSessionSummary() {
+  let startedAt = null;
+  const totals = {
+    trainerXp: 0,
+    pokemonXp: 0,
+    gold: 0,
+    spent: 0,
+    defeats: 0,
+    captures: 0,
+    unpricedSpends: 0,
+  };
+  const pendingItemSpends = new Map();
+
+  function start(timestamp = Date.now()) {
+    if (startedAt == null && Number.isFinite(Number(timestamp))) {
+      startedAt = Number(timestamp);
+    }
+  }
+
+  function reset() {
+    startedAt = null;
+    for (const key of Object.keys(totals)) totals[key] = 0;
+    pendingItemSpends.clear();
+  }
+
+  function reconcileItemPrices(itemPrices = {}) {
+    let changed = false;
+    for (const [itemId, count] of pendingItemSpends) {
+      const price = itemPrices[itemId];
+      if (!Number.isFinite(Number(price))) continue;
+      totals.spent += Math.max(0, Number(price)) * count;
+      totals.unpricedSpends -= count;
+      pendingItemSpends.delete(itemId);
+      changed = true;
+    }
+    return changed;
+  }
+
+  function recordEvents(events, { ballCatalog = [], itemPrices = {} } = {}) {
+    if (!Array.isArray(events)) return false;
+    let changed = reconcileItemPrices(itemPrices);
+
+    for (const event of events) {
+      if (!event || typeof event !== 'object') continue;
+      const kind = event.k ?? event.t;
+      if (kind === 'morte' && event.quem === 'selvagem') {
+        totals.defeats += 1;
+        totals.trainerXp += Number(event.xpTreinador ?? event.xp) || 0;
+        totals.pokemonXp += Number(event.xpPokemon ?? event.xp) || 0;
+        totals.gold += Number(event.ouro) || 0;
+        changed = true;
+      } else if (kind === 'bossMorto') {
+        totals.trainerXp += Number(event.xpTreinador ?? event.xp) || 0;
+        totals.pokemonXp += Number(event.xpPokemon ?? event.xp) || 0;
+        totals.gold += Number(event.valor) || 0;
+        changed = true;
+      } else if (kind === 'capturado') {
+        totals.captures += 1;
+        changed = true;
+      } else if (kind === 'bola') {
+        const ball = ballCatalog.find((entry) => Number(entry?.id) === Number(event.ballId));
+        if (ball && Number.isFinite(Number(ball.priceGold))) {
+          totals.spent += Math.max(0, Number(ball.priceGold));
+        } else {
+          totals.unpricedSpends += 1;
+        }
+        changed = true;
+      } else if (kind === 'cura' || kind === 'revive') {
+        const price = itemPrices[event.itemId];
+        if (Number.isFinite(Number(price))) {
+          totals.spent += Math.max(0, Number(price));
+        } else {
+          totals.unpricedSpends += 1;
+          if (event.itemId != null && String(event.itemId) !== '') {
+            const itemId = String(event.itemId);
+            pendingItemSpends.set(itemId, (pendingItemSpends.get(itemId) || 0) + 1);
+          }
+        }
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  function snapshot(now = Date.now()) {
+    if (startedAt == null) return null;
+    const elapsedMs = Math.max(0, Number(now) - startedAt);
+    const rateDurationHours = Math.max(elapsedMs, MIN_RATE_DURATION_MS) / 3_600_000;
+    const netProfit = totals.unpricedSpends === 0 ? totals.gold - totals.spent : null;
+    return {
+      startedAt,
+      elapsedMs,
+      trainerXp: totals.trainerXp,
+      pokemonXp: totals.pokemonXp,
+      gold: totals.gold,
+      spent: totals.spent,
+      netProfit,
+      spendComplete: totals.unpricedSpends === 0,
+      defeats: totals.defeats,
+      captures: totals.captures,
+      rates: {
+        trainerXp: Math.round(totals.trainerXp / rateDurationHours),
+        pokemonXp: Math.round(totals.pokemonXp / rateDurationHours),
+        gold: Math.round(totals.gold / rateDurationHours),
+        defeats: totals.defeats / rateDurationHours,
+        captures: totals.captures / rateDurationHours,
+      },
+    };
+  }
+
+  return { start, reset, recordEvents, reconcileItemPrices, snapshot };
+}
+
+module.exports = { MIN_RATE_DURATION_MS, createSessionSummary };

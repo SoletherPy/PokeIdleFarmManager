@@ -3,7 +3,7 @@
 ## Windows
 
 1. Download the latest setup executable from [GitHub Releases](https://github.com/SoletherPy/PokeIdleFarmManager/releases).
-2. Run the installer and launch PokeIdle Farm Manager from the Start Menu or desktop shortcut.
+2. Run the installer and launch PokeIdle Field Station from the Start Menu or desktop shortcut.
 3. Sign in to each account separately. Each account has its own persistent Chromium session.
 
 The installed app checks GitHub Releases for updates and installs them when it exits. No Node.js, Git, or launcher script is required.
@@ -12,7 +12,7 @@ The installer is currently unsigned, so Windows may show a SmartScreen warning.
 ## macOS
 
 1. Download the `.dmg` matching your Mac from [GitHub Releases](https://github.com/SoletherPy/PokeIdleFarmManager/releases): `x64` for Intel or `arm64` for Apple Silicon.
-2. Open the disk image and move PokeIdle Farm Manager to Applications.
+2. Open the disk image and move PokeIdle Field Station to Applications.
 3. Launch the app and sign in to each account separately.
 
 These builds are unsigned; macOS may require you to allow the app in Privacy & Security. Updates must be downloaded and installed manually.

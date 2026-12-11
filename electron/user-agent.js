@@ -111,6 +111,7 @@ module.exports = {
   buildUserAgents,
   isGoogleSignInUrl,
   userAgentForUrl,
+  extractNavDetails,
   configureSessionUserAgent,
   attachWebContentsUserAgentPolicy,
 };

@@ -89,7 +89,7 @@ function sanitizeZoneRecord(rawRecord) {
 
   const rawPace = rawRecord.pace ?? rawRecord.ritmo;
   if (rawPace && typeof rawPace === 'object') {
-    const paceByPartner = {};
+    const paceByPartner = Object.create(null);
     for (const [partnerKey, stats] of Object.entries(rawPace)) {
       if (!stats || typeof stats !== 'object') {
         continue;
@@ -109,15 +109,15 @@ function sanitizeZoneRecord(rawRecord) {
 }
 
 function hydrateInitialZones(initialSnapshot) {
+  const hydrated = Object.create(null);
   if (!initialSnapshot || typeof initialSnapshot !== 'object') {
-    return {};
+    return hydrated;
   }
   const source = initialSnapshot.zones ?? initialSnapshot.hunts ?? {};
   if (!source || typeof source !== 'object') {
-    return {};
+    return hydrated;
   }
 
-  const hydrated = {};
   for (const [slug, rawRecord] of Object.entries(source)) {
     if (slug && rawRecord && typeof rawRecord === 'object') {
       hydrated[slug] = sanitizeZoneRecord(rawRecord);
@@ -192,7 +192,7 @@ function createFieldTelemetry(initialSnapshot = null) {
     if (durationSec >= MIN_VISIT_DURATION_SEC && activeVisit.clears > 0) {
       const record = ensureZoneRecord(activeVisit.slug);
       if (!record.pace || typeof record.pace !== 'object') {
-        record.pace = {};
+        record.pace = Object.create(null);
       }
       const partnerKey = activeVisit.partnerKey || '?';
       if (!record.pace[partnerKey]) {

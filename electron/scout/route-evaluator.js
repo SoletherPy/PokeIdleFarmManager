@@ -10,6 +10,7 @@ const {
   EGG_SHARD_DROP_TABLE,
   RANKING_METRICS,
 } = require('./constants');
+const HUNT_TIMING_DATA = require('./hunt-timing-data.json');
 const {
   normalizeRankingMode,
   readZoneLevel,
@@ -60,6 +61,73 @@ const {
   speciesHasShinyVariant,
 } = require('./rewards');
 
+// ---- Exact memoisation for the combat simulator ------------------------------------------
+// simulateCombatSecondsPerDefeat() is pure and accounts for ~80% of Route Scout CPU time.
+// The same (partner, wild species, zone level, travel time) inputs recur constantly: the
+// on-foot vs. bike comparison, every Bounty Board batch re-simulating the same zones, and
+// periodic automation re-evaluations. Keys are built from the exact numeric inputs
+// (Number -> String is round-trip exact), so cached results are bit-identical.
+const COMBAT_MEMO_LIMIT = 30_000;
+const HP_DISTRIBUTION_MEMO_LIMIT = 10_000;
+const combatMemo = new Map();
+const hpDistributionMemo = new Map();
+
+function rememberBounded(map, key, value, limit) {
+  if (map.size >= limit) {
+    let toDrop = Math.ceil(limit / 10);
+    for (const staleKey of map.keys()) {
+      map.delete(staleKey);
+      toDrop -= 1;
+      if (toDrop <= 0) break;
+    }
+  }
+  map.set(key, value);
+  return value;
+}
+
+function getWildHpDistribution(species, zoneLevel, wildHpScale) {
+  const baseHp = species?.baseHp ?? 0;
+  const key = `${typeof baseHp}:${baseHp}|${zoneLevel}|${typeof wildHpScale}:${wildHpScale}`;
+  const cached = hpDistributionMemo.get(key);
+  if (cached) return cached;
+  return rememberBounded(
+    hpDistributionMemo,
+    key,
+    { key, samples: sampleWildCombatHp(species, zoneLevel, wildHpScale) },
+    HP_DISTRIBUTION_MEMO_LIMIT,
+  );
+}
+
+function buildCombatMovesKey(preparedMoves, basicStrike, globalGapSec, hpEntry) {
+  let key = `${hpEntry.key}#${globalGapSec}#${basicStrike.damage}:${basicStrike.cooldownSec}`;
+  for (const entry of preparedMoves) key += `#${entry.damage}:${entry.cooldownSec}`;
+  return key;
+}
+
+function simulateCombatCached(movesKey, preparedMoves, basicStrike, globalGapSec, hpEntry, travelSec) {
+  const key = `${movesKey}@${travelSec}`;
+  const cached = combatMemo.get(key);
+  if (cached !== undefined) return cached;
+  return rememberBounded(
+    combatMemo,
+    key,
+    simulateCombatSecondsPerDefeat(preparedMoves, basicStrike, globalGapSec, hpEntry.samples, travelSec),
+    COMBAT_MEMO_LIMIT,
+  );
+}
+
+function clearCombatMemo() {
+  combatMemo.clear();
+  hpDistributionMemo.clear();
+}
+
+function zoneHasSimulatableSpawns(zone, speciesCatalog) {
+  for (const entry of readZoneSpawns(zone)) {
+    if (readSpawnWeight(entry) > 0 && lookupSpecies(speciesCatalog, entry.pokeId)) return true;
+  }
+  return false;
+}
+
 function createBaselineLayoutTiming() {
   const seconds = PACING_MODEL.baselineSecondsPerClear;
   const stationarySeconds = seconds * PACING_MODEL.defaultStationaryShare;
@@ -76,62 +144,150 @@ function createBaselineLayoutTiming() {
 }
 
 function resolveZoneLayoutTiming(zone, layoutCatalog, readObservedLayout) {
-  if (!layoutCatalog || (!layoutCatalog.layouts && !layoutCatalog.maps && !layoutCatalog.fallbackBounds)) {
+  if (!layoutCatalog || (
+    !layoutCatalog.layouts &&
+    !layoutCatalog.maps &&
+    !layoutCatalog.mapas &&
+    !layoutCatalog.fallbackBounds &&
+    !layoutCatalog.range &&
+    !layoutCatalog.faixa
+  )) {
     return createBaselineLayoutTiming();
   }
 
-  const layoutsMap = layoutCatalog.layouts ?? layoutCatalog.maps ?? {};
-  const variance = PACING_MODEL.layoutVariance;
-  const deriveAoeSec = (sec, entry) => entry?.aoeSeconds ?? sec / (layoutCatalog.aoeSpeedup ?? 1);
+  const layoutsMap = layoutCatalog.layouts ?? layoutCatalog.maps ?? layoutCatalog.mapas ?? {};
+  const rawVariance = Number(layoutCatalog.variance);
+  const variance = Number.isFinite(rawVariance) ? rawVariance : PACING_MODEL.layoutVariance;
+  const aoeGain = Number(layoutCatalog.aoeGain ?? layoutCatalog.ganhoAoe ?? layoutCatalog.aoeSpeedup) || 1;
+  const deriveAoeSec = (sec, entry) => {
+    const explicit = Number(entry?.sAoe ?? entry?.aoeSeconds);
+    return explicit > 0 ? explicit : sec / aoeGain;
+  };
   const deriveStationary = (sec, bikeSec, ratio) => (
-    bikeSec > 0
-      ? Math.min(sec, Math.max(0, 2 * bikeSec - sec))
+    Number(bikeSec) > 0
+      ? Math.min(sec, Math.max(0, 2 * Number(bikeSec) - sec))
       : sec * (ratio ?? PACING_MODEL.defaultStationaryShare)
   );
 
   const observed = readObservedLayout?.(zone.slug) ?? null;
   const observedName = typeof observed === 'string'
     ? observed
-    : (observed?.layout ?? observed?.map ?? null);
-  const resolvedName = layoutCatalog.zones?.[zone.slug]
-    ?? layoutCatalog.hunts?.[zone.slug]
-    ?? observedName;
+    : (observed?.layout ?? observed?.map ?? observed?.mapa ?? null);
+  const observedAt = observed && typeof observed === 'object'
+    ? Number(observed.recordedAt ?? observed.layoutAt)
+    : NaN;
+  const changedType = layoutCatalog.changedRoutes?.[zone.slug]
+    ?? layoutCatalog.trocados?.[zone.slug]
+    ?? null;
+  const changedRoutesAt = layoutCatalog.changedRoutesAt ?? layoutCatalog.trocadosEm;
+  const changedAt = changedType && changedRoutesAt
+    ? Date.parse(`${changedRoutesAt}T00:00:00-03:00`)
+    : Date.parse(layoutCatalog.generatedAt ?? layoutCatalog.geradoEm ?? '');
+  const observedIsCurrent = Boolean(
+    observedName &&
+    Number.isFinite(observedAt) &&
+    (!Number.isFinite(changedAt) || observedAt >= changedAt),
+  );
+  const observedKey = observedName && (
+    layoutsMap[observedName] ? observedName : String(observedName).trim().toLowerCase().replace(/[\s-]+/g, '_')
+  );
+  const observedEntry = observedKey ? layoutsMap[observedKey] : null;
 
-  if (resolvedName && layoutsMap[resolvedName]) {
-    const entry = layoutsMap[resolvedName];
-    const aoeSeconds = deriveAoeSec(entry.seconds, entry);
+  const makeMapTiming = (entry, layoutName, cadenceOrigin) => {
+    const seconds = Number(entry.s ?? entry.seconds);
+    const aoeSeconds = deriveAoeSec(seconds, entry);
     return {
-      seconds: entry.seconds,
+      seconds,
       aoeSeconds,
-      stationarySeconds: deriveStationary(entry.seconds, entry.bikeSeconds, layoutCatalog.stationaryShare),
-      stationaryAoeSeconds: deriveStationary(aoeSeconds, entry.aoeBikeSeconds, layoutCatalog.stationaryShareAoe),
-      waveCount: entry.waveCount ?? entry.waveSize ?? layoutCatalog.waveCount ?? PACING_MODEL.defaultWaveCount,
-      bounds: [entry.seconds * (1 - variance), entry.seconds * (1 + variance)],
-      cadenceOrigin: layoutCatalog.origin ?? 'verified',
-      layoutName: resolvedName,
+      stationarySeconds: deriveStationary(
+        seconds,
+        entry.sBike ?? entry.bikeSeconds,
+        layoutCatalog.bikeFixedShare ?? layoutCatalog.fixoBike ?? layoutCatalog.stationaryShare,
+      ),
+      stationaryAoeSeconds: deriveStationary(
+        aoeSeconds,
+        entry.sAoeBike ?? entry.aoeBikeSeconds,
+        layoutCatalog.bikeAoeFixedShare ?? layoutCatalog.fixoBikeAoe ?? layoutCatalog.stationaryShareAoe,
+      ),
+      waveCount: entry.onda ?? entry.waveCount ?? entry.waveSize ?? layoutCatalog.waveCount ?? PACING_MODEL.defaultWaveCount,
+      bounds: [seconds * (1 - variance), seconds * (1 + variance)],
+      cadenceOrigin,
+      layoutName,
     };
+  };
+
+  if (observedIsCurrent && observedEntry) {
+    return makeMapTiming(observedEntry, observedKey, 'observed-map');
   }
 
-  const fallback = layoutCatalog.fallbackBounds ?? {
-    low: PACING_MODEL.baselineSecondsPerClear,
-    median: PACING_MODEL.baselineSecondsPerClear,
-    high: PACING_MODEL.baselineSecondsPerClear,
-  };
-  const medianSec = fallback.median ?? PACING_MODEL.baselineSecondsPerClear;
-  const aoeSeconds = deriveAoeSec(medianSec, null);
+  if (changedType) {
+    const range = layoutCatalog.rangesByType?.[changedType]
+      ?? layoutCatalog.faixasPorTipo?.[changedType];
+    if (range) {
+      return makeRangeTiming(range, layoutCatalog, changedType, 'route-type-range', variance);
+    }
+  }
 
+  const mappedName = layoutCatalog.zones?.[zone.slug]
+    ?? layoutCatalog.hunts?.[zone.slug];
+  const mappedKey = mappedName && (
+    layoutsMap[mappedName] ? mappedName : String(mappedName).trim().toLowerCase().replace(/[\s-]+/g, '_')
+  );
+  if (mappedKey && layoutsMap[mappedKey]) {
+    return makeMapTiming(layoutsMap[mappedKey], mappedKey, 'hunt-map-data');
+  }
+
+  if (observedEntry) {
+    return makeMapTiming(observedEntry, observedKey, 'observed-map');
+  }
+
+  return makeRangeTiming(
+    layoutCatalog.rangesByType?.[changedType]
+      ?? layoutCatalog.faixasPorTipo?.[changedType]
+      ?? layoutCatalog.range
+      ?? layoutCatalog.faixa
+      ?? layoutCatalog.fallbackBounds,
+    layoutCatalog,
+    null,
+    'hunt-global-range',
+    variance,
+  );
+}
+
+function makeRangeTiming(range, layoutCatalog, type, cadenceOrigin, variance = PACING_MODEL.layoutVariance) {
+  const source = range ?? {};
+  const seconds = Number(source.median ?? source.mediana ?? PACING_MODEL.baselineSecondsPerClear);
+  const low = Number(source.low ?? source.p10 ?? seconds);
+  const high = Number(source.high ?? source.p90 ?? seconds);
+  const aoeGain = Number(layoutCatalog.aoeGain ?? layoutCatalog.ganhoAoe ?? layoutCatalog.aoeSpeedup) || 1;
+  const aoeSeconds = seconds / aoeGain;
+  const rawFixedBikeShare = Number(
+    layoutCatalog.bikeFixedShare ?? layoutCatalog.fixoBike ?? layoutCatalog.stationaryShare,
+  );
+  const fixedBikeShare = Number.isFinite(rawFixedBikeShare)
+    ? rawFixedBikeShare
+    : PACING_MODEL.defaultStationaryShare;
+  const rawFixedBikeAoeShare = Number(
+    layoutCatalog.bikeAoeFixedShare ?? layoutCatalog.fixoBikeAoe ?? layoutCatalog.stationaryShareAoe,
+  );
+  const fixedBikeAoeShare = Number.isFinite(rawFixedBikeAoeShare)
+    ? rawFixedBikeAoeShare
+    : fixedBikeShare;
+  const typeRange = type ? layoutCatalog.rangesByType?.[type] ?? layoutCatalog.faixasPorTipo?.[type] : null;
+  const waveCount = source.waveCount ?? source.onda ?? typeRange?.waveCount ?? typeRange?.onda
+    ?? layoutCatalog.waveCount ?? layoutCatalog.onda ?? PACING_MODEL.defaultWaveCount;
   return {
-    seconds: medianSec,
+    seconds,
     aoeSeconds,
-    stationarySeconds: deriveStationary(medianSec, null, layoutCatalog.stationaryShare),
-    stationaryAoeSeconds: deriveStationary(aoeSeconds, null, layoutCatalog.stationaryShareAoe),
-    waveCount: layoutCatalog.waveCount ?? PACING_MODEL.defaultWaveCount,
+    stationarySeconds: seconds * fixedBikeShare,
+    stationaryAoeSeconds: aoeSeconds * fixedBikeAoeShare,
+    waveCount,
     bounds: [
-      (fallback.low ?? medianSec) * (1 - variance),
-      (fallback.high ?? medianSec) * (1 + variance),
+      low * (1 - variance),
+      high * (1 + variance),
     ],
-    cadenceOrigin: 'estimated',
-    layoutName: resolvedName ?? null,
+    cadenceOrigin,
+    layoutName: null,
   };
 }
 
@@ -170,7 +326,9 @@ function simulateZonePerformance(zone, partner, partnerMoves, matchupLookup, con
   const bestiaryPoints = activeModifiers.bestiary ?? null;
   const captureConfig = activeModifiers.capture ?? null;
   const explicitCaptureBracket = context.layoutCatalog?.captureBrackets?.[zone.slug]
-    ?? context.layoutCatalog?.catchTiers?.[zone.slug];
+    ?? context.layoutCatalog?.catchTiers?.[zone.slug]
+    ?? context.layoutCatalog?.captureTiers?.[zone.slug]
+    ?? context.layoutCatalog?.tetosDeCaptura?.[zone.slug];
   const wildHpScale = context.worldRules?.wildHpMultiplier
     ?? context.worldRules?.multHpSelvagem
     ?? 5;
@@ -248,8 +406,10 @@ function simulateZonePerformance(zone, partner, partnerMoves, matchupLookup, con
       cooldownSec: basicCooldownSec,
     };
 
-    const hpDistribution = sampleWildCombatHp(species, zoneLevel, wildHpScale);
-    const speciesCombatSec = simulateCombatSecondsPerDefeat(
+    const hpDistribution = getWildHpDistribution(species, zoneLevel, wildHpScale);
+    const movesKey = buildCombatMovesKey(preparedMoves, basicStrike, globalGapSec, hpDistribution);
+    const speciesCombatSec = simulateCombatCached(
+      movesKey,
       preparedMoves,
       basicStrike,
       globalGapSec,
@@ -265,6 +425,7 @@ function simulateZonePerformance(zone, partner, partnerMoves, matchupLookup, con
     combatDurationSec += share * speciesCombatSec;
     speciesEncounters.push({
       share,
+      movesKey,
       preparedMoves,
       basicStrike,
       hpDistribution,
@@ -355,6 +516,7 @@ function simulateZonePerformance(zone, partner, partnerMoves, matchupLookup, con
     captureChance: captureConfig ? captureProbability : null,
     shinyChance: captureConfig ? shinyProbability : null,
     shardChance: shardProbability,
+    captureBracket: explicitCaptureBracket ?? null,
     hasExplicitBracket: explicitCaptureBracket != null,
   };
 
@@ -363,7 +525,8 @@ function simulateZonePerformance(zone, partner, partnerMoves, matchupLookup, con
   const minTravelFloorSec = computeTravelSeconds(layoutTiming.seconds, Infinity);
   if (Number.isFinite(combatDurationSec) && combatDurationSec > 0.02 && fullTravelSec - minTravelFloorSec > 0.02) {
     const combatAtMinTravel = speciesEncounters.reduce(
-      (sum, encounter) => sum + encounter.share * simulateCombatSecondsPerDefeat(
+      (sum, encounter) => sum + encounter.share * simulateCombatCached(
+        encounter.movesKey,
         encounter.preparedMoves,
         encounter.basicStrike,
         globalGapSec,
@@ -507,7 +670,7 @@ function buildEvaluationContext(partner, rawContext = {}) {
   const allZones = rawContext.allZones ?? rawContext.allHunts ?? zones;
   const player = rawContext.player ?? {};
   const worldRules = rawContext.worldRules ?? rawContext.consts ?? {};
-  const layoutCatalog = rawContext.layoutCatalog ?? rawContext.pacing ?? null;
+  const layoutCatalog = rawContext.layoutCatalog ?? rawContext.pacing ?? HUNT_TIMING_DATA;
   const telemetry = rawContext.fieldTelemetry ?? rawContext.geoTracker ?? null;
 
   return {
@@ -616,7 +779,14 @@ function evaluateRoutes(partner, rawContext = {}, preferences = {}) {
   const dismountedModifiers = bike ? { ...activeModifiers, bike: null } : null;
 
   const evaluatedRoutes = [];
+  let evaluatedZoneCount = 0;
   for (const zone of (context.zones ?? [])) {
+    if (accessibleOnly && !((context.player?.level ?? Infinity) >= readZoneLevel(zone))) {
+      // Locked zones are discarded below when accessibleOnly is set, so skip their (most
+      // expensive, high-HP) combat simulation and only keep the zone count accurate.
+      if (zoneHasSimulatableSpawns(zone, context.speciesCatalog)) evaluatedZoneCount += 1;
+      continue;
+    }
     let route = simulateZonePerformance(
       zone,
       preparedPartner,
@@ -642,6 +812,7 @@ function evaluateRoutes(partner, rawContext = {}, preferences = {}) {
 
     if (route) {
       evaluatedRoutes.push(route);
+      evaluatedZoneCount += 1;
     }
   }
 
@@ -708,7 +879,7 @@ function evaluateRoutes(partner, rawContext = {}, preferences = {}) {
     selectedRegion,
     availableRegions,
     routes,
-    totalZones: evaluatedRoutes.length,
+    totalZones: evaluatedZoneCount,
     computeTimeMs: Math.round(clock.now() - startedAtMs),
   };
 }
@@ -755,72 +926,42 @@ function evaluateSingleBountySlot(
   const benchmarkScore = readRouteScore(benchmarkRoute);
 
   const zoneByPokeId = new Map();
+  const positiveSpawns = new Set();
   for (const zone of allZones) {
     for (const spawn of readZoneSpawns(zone)) {
       const id = Number(spawn?.pokeId);
-      if (Number.isFinite(id) && !zoneByPokeId.has(id)) {
+      if (!Number.isFinite(id) || positiveSpawns.has(id)) continue;
+      if (readSpawnWeight(spawn) > 0) {
+        positiveSpawns.add(id);
+        zoneByPokeId.set(id, zone);
+      } else if (!zoneByPokeId.has(id)) {
         zoneByPokeId.set(id, zone);
       }
     }
   }
 
   const simulationCache = new Map();
-  const buildCacheKey = (slug, category, stars = slotData.stars) => (
-    `${slug}|${category ?? '-'}|${category ? stars : '-'}`
-  );
-
-  const runBatchSimulation = (category, pokeIds, stars = slotData.stars) => {
-    const uncachedIds = pokeIds.filter(
-      (id) => zoneByPokeId.has(id) && !simulationCache.has(buildCacheKey(zoneByPokeId.get(id).slug, category, stars)),
-    );
-    if (uncachedIds.length === 0) {
-      return;
-    }
-
-    const injectedEffects = category
-      ? uncachedIds.map((id) => ({
-          slotIndex,
-          pokeId: id,
-          category,
-          stars,
-          amount: getBountyBonusAmount(category, stars),
-        }))
-      : [];
-
-    const batchEvaluation = evaluateRoutes(
-      partner,
-      { ...context, zones: uncachedIds.map((id) => zoneByPokeId.get(id)), allZones },
-      { ...baselinePreferences, bounties: [...siblingEffects, ...injectedEffects] },
-    );
-
-    for (const route of batchEvaluation.routes) {
-      simulationCache.set(buildCacheKey(route.slug, category, stars), route);
-    }
-  };
-
   const categoryHasNoMetricImpact = (category) => category === 'capture' && metricField !== 'shiniesPerHour';
-  const readUnboostedRoute = (zone) => (
-    baselineBySlug.get(zone.slug) ?? simulationCache.get(buildCacheKey(zone.slug, null)) ?? null
-  );
-  const readBoostedRoute = (zone, category, stars = slotData.stars) => (
-    categoryHasNoMetricImpact(category)
-      ? readUnboostedRoute(zone)
-      : simulationCache.get(buildCacheKey(zone.slug, category, stars)) ?? null
-  );
+  const readUnboostedRoute = (zone) => baselineBySlug.get(zone.slug) ?? null;
+  const readBoostedRoute = (id, category, stars = slotData.stars) => {
+    const zone = zoneByPokeId.get(id);
+    if (!positiveSpawns.has(id) || categoryHasNoMetricImpact(category)) return readUnboostedRoute(zone);
+    const key = `${id}|${category}|${stars}`;
+    if (!simulationCache.has(key)) {
+      const effect = { slotIndex, pokeId: id, category, stars, amount: getBountyBonusAmount(category, stars) };
+      const { routes } = evaluateRoutes(partner, { ...context, zones: [zone], allZones }, {
+        ...baselinePreferences, bounties: [...siblingEffects, effect],
+      });
+      simulationCache.set(key, routes[0] ?? null);
+    }
+    return simulationCache.get(key);
+  };
   const isZoneAccessible = (zone) => trainerLevel >= readZoneLevel(zone);
   const deltaAgainstBenchmark = (score) => (
     benchmarkRoute && benchmarkScore > 0 ? score / benchmarkScore - 1 : null
   );
 
-  const scoreCandidatesForCategory = (category, accessibleOnly) => {
-    const eligibleIds = slotData.candidateIds.filter(
-      (id) => zoneByPokeId.has(id) && (!accessibleOnly || isZoneAccessible(zoneByPokeId.get(id))),
-    );
-    runBatchSimulation(null, eligibleIds.filter((id) => !baselineBySlug.has(zoneByPokeId.get(id).slug)));
-    if (!categoryHasNoMetricImpact(category)) {
-      runBatchSimulation(category, eligibleIds);
-    }
-
+  const scoreCandidatesForCategory = (category) => {
     return slotData.candidateIds.map((id) => {
       const zone = zoneByPokeId.get(id) ?? null;
       const species = lookupSpecies(context.speciesCatalog, id);
@@ -836,7 +977,7 @@ function evaluateSingleBountySlot(
           }
         : null;
 
-      if (!zone || (accessibleOnly && !accessible)) {
+      if (!accessible) {
         return {
           pokeId: id,
           name,
@@ -853,7 +994,7 @@ function evaluateSingleBountySlot(
         };
       }
 
-      const boostedRoute = readBoostedRoute(zone, category);
+      const boostedRoute = readBoostedRoute(id, category);
       const unboostedRoute = readUnboostedRoute(zone);
       const score = readRouteScore(boostedRoute);
       const unboostedScore = readRouteScore(unboostedRoute);
@@ -879,12 +1020,12 @@ function evaluateSingleBountySlot(
     entries.sort((left, right) => (Number(right.accessible) - Number(left.accessible)) || (right.score - left.score))
   );
 
-  const candidates = orderCandidates(scoreCandidatesForCategory(slotData.category, true));
+  const candidates = orderCandidates(scoreCandidatesForCategory(slotData.category));
 
   const alternativeCategories = BOUNTY_CATEGORIES
     .filter((category) => category !== slotData.category)
     .map((category) => {
-      const topCandidate = orderCandidates(scoreCandidatesForCategory(category, true))[0];
+      const topCandidate = orderCandidates(scoreCandidatesForCategory(category))[0];
       return {
         category,
         amount: getBountyBonusAmount(category, slotData.stars),
@@ -913,9 +1054,8 @@ function evaluateSingleBountySlot(
     );
 
     for (let stars = 1; stars <= 5 && remainingIds.length > 0; stars += 1) {
-      runBatchSimulation(category, remainingIds, stars);
       remainingIds = remainingIds.filter((id) => {
-        const score = readRouteScore(readBoostedRoute(zoneByPokeId.get(id), category, stars));
+        const score = readRouteScore(readBoostedRoute(id, category, stars));
         if (!surpassesBenchmark(score)) {
           return true;
         }
@@ -974,6 +1114,15 @@ function evaluateBountyBoard(partner, rawContext = {}, preferences = {}) {
 
   const rankingMode = normalizeRankingMode(preferences.rankingMode);
   const metricField = RANKING_METRICS[rankingMode] ?? 'partnerXpPerHour';
+  // Every batch below would otherwise recompute these from the full zone list.
+  const sharedPreferences = {
+    ...preferences,
+    xpMultipliers: preferences.xpMultipliers
+      ?? resolveExperienceMultipliers(context.player, context.worldRules, timestamp),
+    capture: preferences.capture !== undefined
+      ? preferences.capture
+      : resolveCaptureConfiguration(context.player, context.worldRules, context.allZones, timestamp),
+  };
 
   const slots = [0, 1].map((slotIndex) => {
     const isLocked = slotIndex >= unlockedSlotCount;
@@ -1008,7 +1157,7 @@ function evaluateBountyBoard(partner, rawContext = {}, preferences = {}) {
     const evaluation = evaluateSingleBountySlot(
       partner,
       context,
-      preferences,
+      sharedPreferences,
       rawSlot,
       slotIndex,
       activeEffects,
@@ -1042,4 +1191,6 @@ function evaluateBountyBoard(partner, rawContext = {}, preferences = {}) {
 module.exports = {
   evaluateRoutes,
   evaluateBountyBoard,
+  resolveZoneLayoutTiming,
+  clearCombatMemo,
 };

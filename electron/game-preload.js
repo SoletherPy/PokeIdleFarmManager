@@ -18,20 +18,69 @@ function shouldObserveCurrentOrigin() {
   }
 }
 
-const channelSecret = `pifm_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`;
+function createChannelSecret() {
+  try {
+    if (typeof globalThis.crypto?.randomUUID === 'function') {
+      return `pifm_${globalThis.crypto.randomUUID().replace(/-/g, '')}`;
+    }
+  } catch {
+    // Fall back below.
+  }
+  return `pifm_${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`;
+}
 
-function buildMainWorldObserverScript(secret) {
+const channelSecret = createChannelSecret();
+
+function buildGameSocketObserverScript(secret) {
   return `(function () {
     'use strict';
     const SECRET = ${JSON.stringify(secret)};
     const OriginalWebSocket = window.WebSocket;
     if (typeof OriginalWebSocket !== 'function') return;
+    const gameSockets = new Set();
+    // Packets go through a private MessageChannel once the preload acknowledges it, so the
+    // page's own window 'message' listeners are not woken for every game packet. Until
+    // then (or if ports are unavailable) window.postMessage is used, as before.
+    let bridgePort = null;
+
+    function emit(message) {
+      const envelope = { __pifmSecret: SECRET, ...message };
+      if (bridgePort) {
+        try {
+          bridgePort.postMessage(envelope);
+          return;
+        } catch {
+          bridgePort = null;
+        }
+      }
+      window.postMessage(envelope, window.location.origin);
+    }
+
+    function sendPacketRequest(requestId, packet) {
+      let sent = false;
+      const socket = [...gameSockets].reverse().find((candidate) => candidate.readyState === 1);
+      if (packet && socket) {
+        try {
+          socket.send(JSON.stringify(packet));
+          sent = true;
+        } catch {
+          sent = false;
+        }
+      }
+      emit({
+        kind: 'game-send-result',
+        requestId,
+        packetType: packet?.t ?? null,
+        sent,
+      });
+    }
 
     function detectPacketType(raw) {
       if (typeof raw !== 'string') return null;
       const head = raw.slice(0, 48);
       if (head.includes('"t":"welcome"')) return 'welcome';
       if (head.includes('"t":"estado"')) return 'estado';
+      if (head.includes('"t":"batalha"')) return 'batalha';
       if (head.includes('"t":"campo.init"')) return 'campo.init';
       if (head.includes('"t":"campo"')) return 'campo';
       return null;
@@ -40,14 +89,65 @@ function buildMainWorldObserverScript(secret) {
     function onSocketMessage(event) {
       const packetType = detectPacketType(event.data);
       if (!packetType) return;
-      let parsed;
-      try {
-        parsed = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      window.postMessage({ __pifmSecret: SECRET, kind: 'ws-packet', packetType, payload: parsed }, window.location.origin);
+      emit({ kind: 'ws-packet', packetType, rawPayload: event.data });
     }
+
+    function handleSendRequest(data) {
+      if (!data || data.__pifmSecret !== SECRET || data.kind !== 'send-game-packet') return;
+      const packet = data.packet;
+      if (!Number.isSafeInteger(data.requestId)) return;
+      const validBallThrow = packet?.t === 'ball.throw' &&
+        Number.isSafeInteger(packet.ballId) && packet.ballId > 0 &&
+        Number.isSafeInteger(packet.slot);
+      const validHuntSelect = packet?.t === 'hunt.select' &&
+        typeof packet.slug === 'string' &&
+        packet.slug.length > 0 &&
+        packet.slug.length <= 128 &&
+        /^[a-zA-Z0-9._-]+$/.test(packet.slug);
+      const validTeamActive = packet?.t === 'team.active' &&
+        Number.isSafeInteger(packet.pokemonId) &&
+        packet.pokemonId > 0 &&
+        Object.keys(packet).every((key) => ['t', 'pokemonId'].includes(key));
+      const validCenterHeal = packet?.t === 'centro.curar';
+      const validPassRedeem = packet?.t === 'passe.resgatar' &&
+        Object.keys(packet).length === 1;
+      const validShopBuy = packet?.t === 'shop.buy' &&
+        ['item', 'ball'].includes(packet.kind) &&
+        Number.isSafeInteger(packet.id) && packet.id > 0 &&
+        Number.isSafeInteger(packet.qty) && packet.qty > 0 && packet.qty <= 9999 &&
+        Object.keys(packet).every((key) => ['t', 'kind', 'id', 'qty'].includes(key));
+      const validAutoSet = (() => {
+        if (packet?.t !== 'auto.set') return false;
+        const booleans = new Set([
+          'autoBallAteCapturar', 'autoBallSemParar', 'autoBall',
+          'autoRevive', 'autoPotion', 'autoVoltarHunt', 'pvpAutoFila',
+        ]);
+        const idLists = new Set(['ballIds', 'reviveIds', 'potionIds']);
+        return Object.entries(packet).every(([key, value]) => {
+          if (key === 't') return true;
+          if (booleans.has(key)) return typeof value === 'boolean';
+          if (idLists.has(key)) {
+            return Array.isArray(value) &&
+              value.length <= 100 &&
+              value.every((id) => Number.isSafeInteger(id) && id > 0);
+          }
+          return key === 'hpLimiar' &&
+            typeof value === 'number' &&
+            Number.isFinite(value) &&
+            value >= 0 && value <= 1;
+        });
+      })();
+      sendPacketRequest(
+        data.requestId,
+        validBallThrow || validHuntSelect || validTeamActive || validCenterHeal ||
+        validPassRedeem || validShopBuy || validAutoSet ? packet : null,
+      );
+    }
+
+    window.addEventListener('message', (event) => {
+      if (event.source !== window) return;
+      handleSendRequest(event.data);
+    });
 
     let ObservedWebSocket;
     ObservedWebSocket = new Proxy(OriginalWebSocket, {
@@ -56,7 +156,9 @@ function buildMainWorldObserverScript(secret) {
         try {
           const targetUrl = new URL(String(args[0]), window.location.href);
           if (targetUrl.host === window.location.host) {
+            gameSockets.add(ws);
             ws.addEventListener('message', onSocketMessage);
+            ws.addEventListener('close', () => gameSockets.delete(ws));
           }
         } catch {
           // Ignore malformed or non-standard URLs.
@@ -67,6 +169,35 @@ function buildMainWorldObserverScript(secret) {
 
     OriginalWebSocket.prototype.constructor = ObservedWebSocket;
     window.WebSocket = ObservedWebSocket;
+
+    let announcedWithPort = false;
+    if (typeof MessageChannel === 'function') {
+      try {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = (event) => {
+          const data = event.data;
+          if (data && data.__pifmSecret === SECRET && data.kind === 'bridge-ack') {
+            bridgePort = channel.port1;
+            return;
+          }
+          handleSendRequest(data);
+        };
+        window.postMessage({
+          __pifmSecret: SECRET,
+          kind: 'game-socket-bridge-ready',
+          transport: 'port',
+        }, window.location.origin, [channel.port2]);
+        announcedWithPort = true;
+      } catch {
+        announcedWithPort = false;
+      }
+    }
+    if (!announcedWithPort) {
+      window.postMessage({
+        __pifmSecret: SECRET,
+        kind: 'game-socket-bridge-ready',
+      }, window.location.origin);
+    }
   })();`;
 }
 
@@ -193,6 +324,53 @@ function buildCatalogExtractorScript() {
   })();`;
 }
 
+// The welcome packet only carries the game's own extra items (`itensNossos`). The base
+// catalog with the regular potions and the basic Revive is loaded by the game client from
+// /assets/items.json and cleaned up by its shared modules; mirror that here. Only the item
+// categories automation and session pricing use are kept, to keep the IPC payload small.
+function buildItemCatalogExtractorScript() {
+  return `(async function () {
+    'use strict';
+    const origin = window.location.origin;
+    const safeImport = async (relPath) => {
+      try {
+        return await import(origin + '/' + relPath);
+      } catch {
+        return null;
+      }
+    };
+    const res = await fetch(origin + '/assets/items.json', { cache: 'no-cache' });
+    if (!res.ok) throw new Error('assets/items.json: HTTP ' + res.status);
+    const data = await res.json();
+    const [venda, espelho, alias] = await Promise.all([
+      safeImport('shared/venda-npc-item.mjs'),
+      safeImport('shared/ajuste-item-espelho.mjs'),
+      safeImport('shared/alias-item.mjs'),
+    ]);
+    const duplicates = alias?.IDS_ITEM_DUPLICADO instanceof Set ? alias.IDS_ITEM_DUPLICADO : new Set();
+    const KEPT_CATEGORIES = new Set(['heal', 'revive']);
+    const items = [];
+    for (const raw of (Array.isArray(data?.items) ? data.items : [])) {
+      if (!raw || typeof raw !== 'object' || duplicates.has(raw.id)) continue;
+      try { if (venda?.itemMortoDoJogo?.(raw)) continue; } catch {}
+      let item = raw;
+      try { item = venda?.normalizarNpcPriceItem?.(item) ?? item; } catch {}
+      try { item = espelho?.ajustarItemEspelho?.(item) ?? item; } catch {}
+      if (!KEPT_CATEGORIES.has(item.category)) continue;
+      items.push({
+        id: item.id,
+        name: item.name ?? null,
+        category: item.category,
+        npcPrice: item.npcPrice ?? 0,
+        healAmount: item.healAmount ?? null,
+        healPct: item.healPct ?? null,
+        revivePct: item.revivePct ?? null,
+      });
+    }
+    return { items };
+  })();`;
+}
+
 let catalogSyncInFlight = false;
 let catalogRetryCount = 0;
 let catalogRetryTimer = null;
@@ -204,16 +382,34 @@ async function ensureCatalogSynced() {
   let synced = false;
   try {
     const needed = await ipcRenderer.invoke('game:needs-catalog');
-    if (!needed) {
-      synced = true;
-      return;
+    const needSpecies = needed === true || needed?.species === true;
+    const needItems = needed?.items === true;
+    let speciesOk = !needSpecies;
+    let itemsOk = !needItems;
+    if (needSpecies) {
+      try {
+        const extracted = await webFrame.executeJavaScript(buildCatalogExtractorScript(), true);
+        if (extracted && Array.isArray(extracted.species) && extracted.species.length > 0) {
+          ipcRenderer.send('game:catalog', extracted);
+          speciesOk = true;
+        }
+      } catch {
+        // Retried below.
+      }
     }
-    const extracted = await webFrame.executeJavaScript(buildCatalogExtractorScript(), true);
-    if (extracted && Array.isArray(extracted.species) && extracted.species.length > 0) {
-      ipcRenderer.send('game:catalog', extracted);
-      synced = true;
-      catalogRetryCount = 0;
+    if (needItems) {
+      try {
+        const extracted = await webFrame.executeJavaScript(buildItemCatalogExtractorScript(), true);
+        if (extracted && Array.isArray(extracted.items) && extracted.items.length > 0) {
+          ipcRenderer.send('game:item-catalog', extracted);
+          itemsOk = true;
+        }
+      } catch {
+        // Retried below.
+      }
     }
+    synced = speciesOk && itemsOk;
+    if (synced) catalogRetryCount = 0;
   } catch {
     // Will retry below or on next welcome packet if page wasn't ready yet.
   } finally {
@@ -227,20 +423,159 @@ async function ensureCatalogSynced() {
   }
 }
 
+const RESULT_CHANNEL_BY_PACKET_TYPE = Object.freeze({
+  'ball.throw': 'game:ball-throw-result',
+  'hunt.select': 'game:hunt-select-result',
+  'team.active': 'game:team-active-result',
+  'centro.curar': 'game:center-heal-result',
+  'passe.resgatar': 'game:automation-packet-result',
+  'shop.buy': 'game:automation-packet-result',
+  'auto.set': 'game:automation-packet-result',
+});
+
+let bridgePort = null;
+
+function handleBridgeMessage(data) {
+  if (!data || data.__pifmSecret !== channelSecret) return;
+  if (data.kind === 'game-send-result') {
+    const resultChannel = RESULT_CHANNEL_BY_PACKET_TYPE[data.packetType] ?? null;
+    if (!resultChannel) return;
+    ipcRenderer.send(resultChannel, {
+      slotId,
+      requestId: data.requestId,
+      packetType: data.packetType ?? null,
+      sent: data.sent === true,
+    });
+    return;
+  }
+  if (data.kind !== 'ws-packet' || typeof data.rawPayload !== 'string') return;
+  // Forward the raw frame: a string crosses IPC far more cheaply than a cloned object
+  // graph, and the main process parses it exactly once (decodeGamePacket).
+  ipcRenderer.send('game:packet', {
+    slotId,
+    packetType: data.packetType,
+    rawPayload: data.rawPayload,
+  });
+  if (data.packetType === 'welcome') {
+    ensureCatalogSynced();
+  }
+}
+
+function acceptBridgePort(port) {
+  if (bridgePort || !port) return;
+  bridgePort = port;
+  port.onmessage = (event) => handleBridgeMessage(event.data);
+  port.postMessage({ __pifmSecret: channelSecret, kind: 'bridge-ack' });
+}
+
+function postBridgeRequest(bridgeMessage, onFailure) {
+  if (bridgePort) {
+    try {
+      bridgePort.postMessage(bridgeMessage);
+      return;
+    } catch {
+      // Fall back to the page message bridge below.
+    }
+  }
+  const script = `window.postMessage(${JSON.stringify(bridgeMessage)}, window.location.origin);`;
+  webFrame.executeJavaScript(script, true).catch(onFailure);
+}
+
+function registerGameCommand(channel, resultChannel, isValid, buildPacket) {
+  ipcRenderer.on(channel, (_event, request) => {
+    const reportFailure = () => {
+      ipcRenderer.send(resultChannel, {
+        slotId,
+        requestId: request?.requestId,
+        packetType: request?.packet?.t ?? null,
+        sent: false,
+      });
+    };
+    if (!request || !isValid(request) || !shouldObserveCurrentOrigin()) {
+      if (Number.isSafeInteger(request?.requestId)) reportFailure();
+      return;
+    }
+    postBridgeRequest({
+      __pifmSecret: channelSecret,
+      kind: 'send-game-packet',
+      requestId: request.requestId,
+      packet: buildPacket(request),
+    }, reportFailure);
+  });
+}
+
 if (shouldObserveCurrentOrigin()) {
   window.addEventListener('message', (event) => {
     if (event.source !== window) return;
     const data = event.data;
-    if (!data || data.__pifmSecret !== channelSecret || data.kind !== 'ws-packet') return;
-    ipcRenderer.send('game:packet', {
-      slotId,
-      packetType: data.packetType,
-      payload: data.payload,
-    });
-    if (data.packetType === 'welcome') {
-      ensureCatalogSynced();
+    if (!data || data.__pifmSecret !== channelSecret) return;
+    if (data.kind === 'game-socket-bridge-ready') {
+      if (event.ports && event.ports.length > 0) acceptBridgePort(event.ports[0]);
+      return;
     }
+    handleBridgeMessage(data);
   });
 
-  webFrame.executeJavaScript(buildMainWorldObserverScript(channelSecret), true).catch(() => {});
+  ipcRenderer.on('client:performance-policy', (_event, policy) => {
+    if (!shouldObserveCurrentOrigin()) return;
+    if (!policy || typeof policy.script !== 'string') return;
+    webFrame.executeJavaScript(policy.script, true).catch((error) => {
+      console.warn(`[Performance] Failed to apply the profile policy for ${slotId}:`, error);
+    });
+  });
+
+  registerGameCommand(
+    'game:ball-throw',
+    'game:ball-throw-result',
+    (request) => (
+      Number.isSafeInteger(request.requestId) &&
+      Number.isSafeInteger(request.ballId) && request.ballId > 0 &&
+      Number.isSafeInteger(request.slot)
+    ),
+    (request) => ({ t: 'ball.throw', ballId: request.ballId, slot: request.slot }),
+  );
+
+  registerGameCommand(
+    'game:hunt-select',
+    'game:hunt-select-result',
+    (request) => (
+      Number.isSafeInteger(request.requestId) &&
+      typeof request.slug === 'string' &&
+      request.slug.length > 0 &&
+      request.slug.length <= 128 &&
+      /^[a-zA-Z0-9._-]+$/.test(request.slug)
+    ),
+    (request) => ({ t: 'hunt.select', slug: request.slug }),
+  );
+
+  registerGameCommand(
+    'game:center-heal',
+    'game:center-heal-result',
+    (request) => Number.isSafeInteger(request.requestId),
+    () => ({ t: 'centro.curar' }),
+  );
+
+  registerGameCommand(
+    'game:team-active',
+    'game:team-active-result',
+    (request) => (
+      Number.isSafeInteger(request.requestId) &&
+      Number.isSafeInteger(request.pokemonId) &&
+      request.pokemonId > 0
+    ),
+    (request) => ({ t: 'team.active', pokemonId: request.pokemonId }),
+  );
+
+  registerGameCommand(
+    'game:automation-packet',
+    'game:automation-packet-result',
+    (request) => (
+      Number.isSafeInteger(request.requestId) &&
+      Boolean(request.packet) &&
+      typeof request.packet === 'object'
+    ),
+    (request) => request.packet,
+  );
+
+  webFrame.executeJavaScript(buildGameSocketObserverScript(channelSecret), true).catch(() => {});
 }

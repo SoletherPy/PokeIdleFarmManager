@@ -103,11 +103,17 @@ function resolveZoneRegion(zone) {
 function createPlayerStateStore() {
   let baseFields = null;
   let partyById = new Map();
+  let partySnapshot = [];
+  let partyDirty = true;
 
   function snapshot() {
+    if (partyDirty) {
+      partySnapshot = [...partyById.values()];
+      partyDirty = false;
+    }
     return {
       ...baseFields,
-      pokemons: [...partyById.values()],
+      pokemons: partySnapshot,
     };
   }
 
@@ -134,6 +140,7 @@ function createPlayerStateStore() {
     if (full || cheio || !baseFields) {
       baseFields = { ...scalarFields };
       partyById = new Map((fullParty ?? []).map((member) => [member.id, member]));
+      partyDirty = true;
       return snapshot();
     }
 
@@ -141,14 +148,18 @@ function createPlayerStateStore() {
 
     if (Array.isArray(fullParty)) {
       partyById = new Map(fullParty.map((member) => [member.id, member]));
+      partyDirty = true;
     }
     for (const updated of (updatedPokemons ?? pkMud ?? [])) {
       if (updated && updated.id !== undefined) {
-        partyById.set(updated.id, updated);
+        if (partyById.get(updated.id) !== updated) {
+          partyById.set(updated.id, updated);
+          partyDirty = true;
+        }
       }
     }
     for (const removedId of (removedPokemonIds ?? pkFora ?? [])) {
-      partyById.delete(removedId);
+      if (partyById.delete(removedId)) partyDirty = true;
     }
 
     const pokedexAdditions = updatedPokedex ?? dexMud;
@@ -171,6 +182,8 @@ function createPlayerStateStore() {
   applyUpdate.reset = () => {
     baseFields = null;
     partyById = new Map();
+    partySnapshot = [];
+    partyDirty = true;
   };
 
   return applyUpdate;

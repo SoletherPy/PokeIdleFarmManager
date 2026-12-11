@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const vm = require('node:vm');
 
 const {
   ACCOUNT_IDS,
@@ -187,14 +188,38 @@ test('Electron client UI locales maintain full key and placeholder parity and co
     assert.ok(Object.prototype.hasOwnProperty.call(en, key), `UI references missing translation key: ${key}`);
   }
 
-  // Verify shared PokeIdle visual assets referenced by electron/ui exist on disk
-  for (const asset of ['logo-bola-180.png', 'menu-mapa.png', 'menu-pokedex.png', 'barlow-400.woff2', 'barlow-600.woff2', 'barlow-700.woff2']) {
-    assert.equal(
-      fs.existsSync(path.join(ROOT_DIR, 'web', 'assets', 'pokeidle', asset)),
-      true,
-      `Missing visual asset: ${asset}`,
-    );
-  }
+});
+
+test('restoring wrong-game automation settings clears and persists the disabled preference', () => {
+  const appJs = fs.readFileSync(path.join(UI_DIR, 'app.js'), 'utf8');
+  const start = appJs.indexOf('function clearWrongGameAutomationPreference(');
+  const end = appJs.indexOf('\n  async function restoreAutoHealSettings()', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+
+  let persistCalls = 0;
+  const sandbox = {
+    automationUi: {
+      accounts: {
+        main: { autoHeal: true },
+        'farm-1': { autoHeal: true },
+      },
+    },
+    persistAutomationPreferences: () => { persistCalls += 1; },
+  };
+  vm.runInNewContext(
+    `${appJs.slice(start, end)}\nglobalThis.testFunction = clearWrongGameAutomationPreference;`,
+    sandbox,
+  );
+
+  const cleared = sandbox.testFunction([
+    { slotId: 'main', result: { status: 'wrong-game' } },
+    { slotId: 'farm-1', result: { status: 'queued' } },
+  ], 'autoHeal');
+  assert.equal(cleared, true);
+  assert.equal(sandbox.automationUi.accounts.main.autoHeal, false);
+  assert.equal(sandbox.automationUi.accounts['farm-1'].autoHeal, true);
+  assert.equal(persistCalls, 1);
 });
 
 test('user-agent policy strips custom app tokens while preserving Electron identity for Google Sign-In', () => {
@@ -234,11 +259,43 @@ test('desktop client launchers include safe official repository update checks an
   for (const script of [winLauncher, unixLauncher]) {
     assert.match(script, /https:\/\/github\.com\/SoletherPy\/PokeIdleFarmManager\.git/);
     assert.match(script, /POKEIDLE_MANAGER_SKIP_UPDATE/);
+    assert.match(script, /refs\/heads\/main/);
     assert.match(script, /ELECTRON_RUN_AS_NODE/);
     assert.match(script, /npm start/);
     assert.match(script, /package\.json/);
     assert.match(script, /package-lock\.json/);
     assert.match(script, /npm install/);
+  }
+});
+
+test('the native source launcher repairs a missing updater and forwards arguments to npm', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pifm-launch-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const windows = process.platform === 'win32';
+  const launcher = windows ? 'Launch_Client.bat' : 'launch_client.sh';
+  fs.copyFileSync(path.join(ROOT_DIR, launcher), path.join(dir, launcher));
+  const modules = path.join(dir, 'node_modules');
+  fs.mkdirSync(path.join(modules, 'electron'), { recursive: true });
+  fs.writeFileSync(path.join(modules, 'electron', 'index.js'), 'module.exports = process.execPath;');
+  const npm = windows ? 'npm.cmd' : 'npm';
+  fs.writeFileSync(path.join(dir, npm), windows ? '@echo off\r\n>>calls.log echo %*\r\nexit /b 0\r\n'
+    : '#!/bin/sh\nprintf "%s\\n" "$*" >> calls.log\n', { mode: 0o755 });
+  const env = { ...process.env, POKEIDLE_MANAGER_SKIP_UPDATE: '1' };
+  const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH');
+  env[pathKey] = dir + path.delimiter + env[pathKey];
+  for (const complete of [false, true]) {
+    if (complete) {
+      fs.mkdirSync(path.join(modules, 'electron-updater'));
+      fs.writeFileSync(path.join(modules, 'electron-updater', 'index.js'), 'module.exports = {};');
+    }
+    fs.writeFileSync(path.join(dir, 'calls.log'), '');
+    const res = spawnSync(windows ? process.env.ComSpec : '/bin/sh',
+      windows ? ['/d', '/c', launcher, '--smoke-test'] : [launcher, '--smoke-test'],
+      { cwd: dir, env, stdio: 'inherit', timeout: 15000 });
+    assert.ifError(res.error);
+    assert.equal(res.status, 0);
+    const calls = fs.readFileSync(path.join(dir, 'calls.log'), 'utf8').trim().split(/\r?\n/);
+    assert.deepEqual(calls, [...(complete ? [] : ['install --no-audit --no-fund']), 'start -- --smoke-test']);
   }
 });
 
@@ -270,6 +327,7 @@ test(
         timeout: 30_000,
       });
 
+      assert.ifError(res.error);
       assert.equal(res.status, 0, `Electron exited with ${res.status}. stderr:\n${res.stderr}\nstdout:\n${res.stdout}`);
       const reportLine = (res.stdout || '')
         .split(/\r?\n/)
@@ -279,8 +337,24 @@ test(
       const report = JSON.parse(reportLine.slice('SMOKE_REPORT:'.length));
       assert.equal(report.ok, true, `Smoke report failed: ${JSON.stringify(report)}`);
       assert.equal(report.cardCount, 4);
+      assert.equal(report.sessionMetricCount, 5);
+      assert.equal(report.sessionSummary.trainerXp, 120);
+      assert.equal(report.sessionSummary.pokemonXp, 80);
+      assert.equal(report.sessionSummary.netProfit, 15);
+      assert.equal(report.sessionSummary.defeats, 1);
+      assert.equal(report.sessionSummary.captures, 1);
       assert.equal(report.routeCards, 1);
+      assert.equal(report.routeEmblems, report.routeCards);
+      assert.equal(report.featuredEmblem, true);
+      assert.equal(report.dashboardVisible, true);
+      assert.equal(report.windowTitle, require('../package.json').productName);
       assert.equal(report.bountySlotsRendered, 2);
+      assert.equal(report.bountyCandidate, 'Venusaur');
+      assert.equal(report.automationVisible, true);
+      assert.equal(report.automationActive, true);
+      assert.equal(report.automationOptionCount, 10);
+      assert.equal(report.automationAccountCount, 4);
+      assert.equal(report.accountPreferencesIsolated, true);
       assert.deepEqual(report.rendererErrors, []);
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -302,6 +376,8 @@ test(
       `'use strict';
       const http = require('node:http');
       const { app, BrowserWindow, WebContentsView, session } = require('electron');
+      app.setPath('userData', process.env.POKEIDLE_DATA_DIR);
+      app.setPath('sessionData', process.env.POKEIDLE_DATA_DIR);
       const {
         buildUserAgents,
         configureSessionUserAgent,
@@ -416,6 +492,7 @@ test(
         timeout: 30_000,
       });
 
+      assert.ifError(res.error);
       assert.equal(res.status, 0, `OOPIF test exited with ${res.status}. stderr:\n${res.stderr}`);
       const line = (res.stdout || '').split(/\r?\n/).find((l) => l.startsWith('UA_OOPIF_REPORT:'));
       assert.ok(line, `Missing UA_OOPIF_REPORT:\n${res.stdout}`);

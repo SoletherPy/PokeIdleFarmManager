@@ -1,0 +1,594 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Module = require('node:module');
+
+// Loads the real electron/main.js against a minimal Electron mock so view lifecycle events
+// can be replayed in order.
+function loadMainWithMockElectron() {
+  const ipc = { on: new Map(), handle: new Map() };
+  const views = [];
+  const windows = [];
+  const appEvents = new Map();
+  const appPaths = new Map();
+  const sessions = new Map();
+
+  function createWebContents() {
+    const listeners = new Map();
+    let url = '';
+    let destroyed = false;
+    return {
+      mainFrame: { get origin() { return url ? new URL(url).origin : 'null'; } },
+      loads: 0,
+      sent: [],
+      send(channel, payload) { this.sent.push({ channel, payload }); },
+      on(event, fn) { listeners.set(event, [...(listeners.get(event) || []), fn]); return this; },
+      once(event, fn) { return this.on(event, fn); },
+      emit(event, ...args) { for (const fn of listeners.get(event) || []) fn(...args); },
+      isDestroyed: () => destroyed,
+      getURL: () => url,
+      loadURL(nextUrl) { this.loads++; url = nextUrl; return Promise.resolve(); },
+      reload() {},
+      close() { destroyed = true; },
+      setAudioMuted() {},
+      setWindowOpenHandler(handler) { this.windowOpenHandler = handler; },
+      setBackgroundThrottling() {},
+      getOSProcessId: () => 1000,
+      getUserAgent: () => 'Mozilla/5.0 Chrome/140 Electron/45',
+      setUserAgent() {},
+      executeJavaScript: () => Promise.resolve({}),
+    };
+  }
+
+  class BrowserWindow {
+    constructor(options) {
+      this.options = options;
+      this.visible = options.show;
+      this.minimized = false;
+      this.focused = false;
+      this.webContents = createWebContents();
+      this.contentView = { addChildView() {}, removeChildView() {} };
+      windows.push(this);
+    }
+
+    static getAllWindows() { return []; }
+
+    loadFile(file) { this.loadedFile = file; return Promise.resolve(); }
+
+    on() { return this; }
+
+    isDestroyed() { return false; }
+
+    isVisible() { return this.visible; }
+    isMinimized() { return this.minimized; }
+    show() { this.visible = true; }
+    focus() { this.focused = true; }
+    restore() { this.minimized = false; }
+
+    isMaximized() { return false; }
+
+    getBounds() { return { x: 0, y: 0, width: 1440, height: 900 }; }
+  }
+
+  class WebContentsView {
+    constructor({ webPreferences }) {
+      this.webContents = createWebContents();
+      this.webPreferences = webPreferences;
+      views.push(this);
+    }
+
+    setVisible() {}
+
+    setBounds() {}
+  }
+
+  const electronMock = {
+    app: {
+      isPackaged: false,
+      userAgentFallback: 'Mozilla/5.0 Chrome/140 Electron/45 Safari/537.36',
+      setPath(name, value) { appPaths.set(name, value); },
+      requestSingleInstanceLock: () => true,
+      on(event, fn) { appEvents.set(event, fn); },
+      whenReady: () => Promise.resolve(),
+      getAppMetrics: () => [],
+      quit() {},
+    },
+    BrowserWindow,
+    WebContentsView,
+    ipcMain: {
+      on: (channel, fn) => ipc.on.set(channel, fn),
+      handle: (channel, fn) => ipc.handle.set(channel, fn),
+    },
+    net: { fetch: async () => ({ ok: false, status: 404 }) },
+    screen: { getAllDisplays: () => [] },
+    session: {
+      fromPartition: (partition) => {
+        if (!sessions.has(partition)) {
+          sessions.set(partition, {
+            getUserAgent: () => 'x',
+            setUserAgent() {},
+            clearCache: async () => {},
+            setPermissionRequestHandler(handler) { this.permissionHandler = handler; },
+            setPermissionCheckHandler(handler) { this.permissionCheck = handler; },
+          });
+        }
+        return sessions.get(partition);
+      },
+    },
+    shell: { openExternal: async () => {}, openPath: async () => '' },
+  };
+  const updaterMock = { autoUpdater: { on() {}, checkForUpdatesAndNotify: async () => null } };
+
+  process.env.POKEIDLE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'pifm-session-'));
+  const originalLoad = Module._load;
+  Module._load = function patchedLoad(request, parent, isMain) {
+    if (request === 'electron') return electronMock;
+    if (request === 'electron-updater') return updaterMock;
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  try {
+    require('../electron/main.js');
+  } finally {
+    Module._load = originalLoad;
+  }
+  // Dashboard channels only accept the main window as sender.
+  const invoke = (channel, ...args) => ipc.handle.get(channel)(mainFrameEvent(windows[0].webContents), ...args);
+  return { ipc, views, windows, sessions, invoke, appEvents, appPaths };
+}
+
+const harness = loadMainWithMockElectron();
+
+function mainFrameEvent(webContents) {
+  return { sender: webContents, senderFrame: webContents.mainFrame };
+}
+
+function viewOf(slotId) {
+  return harness.views.findLast((view) => view.webPreferences.partition === `persist:pokeidle-${slotId}`);
+}
+
+async function startSlot(slotId) {
+  await new Promise((resolve) => setImmediate(resolve));
+  await harness.invoke('client:slot-action', { slotId, action: 'start' });
+  const view = viewOf(slotId);
+  view.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: view.webContents.getURL() });
+  view.webContents.emit('did-finish-load');
+  return view.webContents;
+}
+
+function sendPacket(webContents, slotId, payload) {
+  harness.ipc.on.get('game:packet')(
+    mainFrameEvent(webContents),
+    { slotId, packetType: payload.t, rawPayload: JSON.stringify(payload) },
+  );
+}
+
+async function sessionOf(slotId) {
+  const state = await harness.invoke('client:get-state');
+  return state.slots[slotId];
+}
+
+const PLAYER = {
+  level: 40,
+  activeId: 1,
+  gold: 1000,
+  items: {},
+  balls: {},
+  pokemons: [{ id: 1, slot: 0, level: 40, hp: 100, maxHp: 100, speciesId: 6 }],
+  automation: {},
+};
+const KILL = { t: 'batalha', ev: [{ k: 'morte', quem: 'selvagem', xpTreinador: 10, xpPokemon: 5, ouro: 3 }] };
+const REVIVE = { id: 205, name: 'Revive', category: 'revive', npcPrice: 100, revivePct: 0.5 };
+
+function buyRequests(webContents) {
+  return webContents.sent.filter(({ channel, payload }) => (
+    channel === 'game:automation-packet' && payload.packet?.t === 'shop.buy'
+  ));
+}
+
+test('Field Station opens the production dashboard on the existing profile and restores a hidden instance', async () => {
+  await new Promise(resolve => setImmediate(resolve));
+  const win = harness.windows[0];
+  const electronRoot = path.resolve(__dirname, '..', 'electron');
+  assert.equal(win.loadedFile, path.join(electronRoot, 'ui', 'index.html'));
+  assert.equal(win.options.webPreferences.preload, path.join(electronRoot, 'shell-preload.js'));
+  const productName = require('../package.json').productName;
+  assert.equal(win.options.title, productName);
+  const { names, bundles } = await harness.invoke('client:get-locales');
+  for (const code of Object.keys(names)) assert.equal(bundles[code]['app.fullTitle'], productName);
+  assert.equal(harness.appPaths.get('userData'), process.env.POKEIDLE_DATA_DIR);
+  assert.equal(harness.appPaths.get('sessionData'), harness.appPaths.get('userData'));
+  win.webContents.emit('did-finish-load');
+  assert.equal(win.isVisible(), true);
+  assert.equal(win.focused, true);
+
+  win.visible = false;
+  win.minimized = true;
+  win.focused = false;
+  harness.appEvents.get('second-instance')();
+  assert.equal(win.isMinimized(), false);
+  assert.equal(win.isVisible(), true);
+  assert.equal(win.focused, true);
+});
+
+test('iframe loads inside a running game page keep the session summary', async () => {
+  const wc = await startSlot('farm-1');
+  sendPacket(wc, 'farm-1', { t: 'welcome', hunts: [], estado: PLAYER });
+  sendPacket(wc, 'farm-1', KILL);
+  assert.equal((await sessionOf('farm-1')).sessionSummary.defeats, 1);
+
+  // An iframe (e.g. Cloudflare Turnstile) starts loading: Electron fires did-start-loading
+  // and a subframe did-start-navigation, in both the current and the legacy argument form.
+  wc.emit('did-start-loading');
+  wc.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false, url: 'https://challenges.cloudflare.com/x' });
+  wc.emit('did-start-navigation', {}, 'https://challenges.cloudflare.com/x', false, false);
+  wc.emit('did-stop-loading');
+  // Same-document navigation of the game itself (history.pushState).
+  wc.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true, url: 'https://pokeidle.io/app#mapa' });
+
+  sendPacket(wc, 'farm-1', KILL);
+  const slot = await sessionOf('farm-1');
+  assert.equal(slot.status, 'running');
+  assert.notEqual(slot.sessionSummary, null);
+  assert.equal(slot.sessionSummary.defeats, 2);
+});
+
+test('a real page reload starts a fresh session', async () => {
+  const wc = await startSlot('farm-2');
+  sendPacket(wc, 'farm-2', { t: 'welcome', hunts: [], itensNossos: [REVIVE], estado: PLAYER });
+  sendPacket(wc, 'farm-2', { t: 'campo.init', slug: 'route-one' });
+  sendPacket(wc, 'farm-2', KILL);
+  assert.equal(buyRequests(wc).length, 1);
+  assert.equal((await sessionOf('farm-2')).sessionSummary.defeats, 1);
+
+  wc.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'https://pokeidle.io/app' });
+  assert.equal((await sessionOf('farm-2')).sessionSummary, null);
+  wc.emit('did-finish-load');
+  const loadingSlot = await sessionOf('farm-2');
+  assert.equal(loadingSlot.status, 'loading');
+  assert.equal(loadingSlot.connected, false);
+  assert.equal(loadingSlot.trainerLevel, null);
+  assert.equal(loadingSlot.currentZone, null);
+  assert.equal(buyRequests(wc).length, 1);
+
+  sendPacket(wc, 'farm-2', { t: 'welcome', hunts: [], itensNossos: [REVIVE] });
+  sendPacket(wc, 'farm-2', { t: 'estado', state: { gold: 900 } });
+  assert.equal((await sessionOf('farm-2')).connected, false);
+  assert.equal(buyRequests(wc).length, 1);
+
+  sendPacket(wc, 'farm-2', { t: 'estado', state: { ...PLAYER, full: true, items: { [REVIVE.id]: 1 } } });
+  assert.equal((await sessionOf('farm-2')).sessionSummary.defeats, 0);
+  assert.equal(buyRequests(wc).length, 1);
+  sendPacket(wc, 'farm-2', { t: 'estado', state: { items: {} } });
+  assert.equal(buyRequests(wc).length, 2);
+});
+
+test('a failed main-frame load does not become running after loading stops', async () => {
+  const wc = await startSlot('main');
+  wc.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'https://pokeidle.io/app' });
+  wc.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', 'https://pokeidle.io/app', true);
+  wc.emit('did-finish-load');
+  wc.emit('did-stop-loading');
+
+  assert.equal((await sessionOf('main')).status, 'failed');
+  assert.equal((await sessionOf('main')).recovering, true);
+  const loads = wc.loads;
+  await harness.invoke('client:slot-action', { slotId: 'main', action: 'start' });
+  assert.equal(wc.loads, loads + 1);
+  wc.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false });
+  wc.emit('did-finish-load');
+  wc.emit('did-stop-loading');
+  assert.equal((await sessionOf('main')).status, 'running');
+});
+
+test('hibernating and restarting an account starts a fresh session summary', async () => {
+  const wc = await startSlot('farm-3');
+  sendPacket(wc, 'farm-3', { t: 'welcome', hunts: [], estado: PLAYER });
+  sendPacket(wc, 'farm-3', KILL);
+  assert.equal((await sessionOf('farm-3')).sessionSummary.defeats, 1);
+
+  await harness.invoke('client:slot-action', { slotId: 'farm-3', action: 'hibernate' });
+  assert.equal((await sessionOf('farm-3')).sessionSummary, null);
+
+  const restarted = await startSlot('farm-3');
+  sendPacket(restarted, 'farm-3', { t: 'welcome', hunts: [], estado: PLAYER });
+  sendPacket(restarted, 'farm-3', KILL);
+  assert.equal((await sessionOf('farm-3')).sessionSummary.defeats, 1);
+});
+
+test('malformed game collections are reported and leave the connected account usable', async (t) => {
+  const wc = await startSlot('farm-1');
+  sendPacket(wc, 'farm-1', { t: 'welcome', estado: PLAYER });
+  const warn = t.mock.method(console, 'warn', () => {});
+  for (const packet of [
+    { t: 'batalha', ev: {} },
+    { t: 'campo.init', slug: 'invalid', mobs: {} },
+    { t: 'estado', state: { full: true, level: 99, pokemons: [null] } },
+    { t: 'estado', state: { level: 99, pkFora: {} } },
+  ]) sendPacket(wc, 'farm-1', packet);
+  sendPacket(wc, 'farm-1', { t: 'estado', state: { gold: 1 } });
+  sendPacket(wc, 'farm-1', KILL);
+  const slot = await sessionOf('farm-1');
+  assert.equal(warn.mock.callCount(), 4);
+  assert.equal(slot.trainerLevel, PLAYER.level);
+  assert.equal(slot.currentZone, null);
+  assert.equal(slot.connected, true);
+  assert.equal(slot.sessionSummary.defeats, 1);
+});
+
+test('the session also starts when the player state arrives after a welcome without one', async () => {
+  const wc = await startSlot('farm-3');
+  sendPacket(wc, 'farm-3', { t: 'welcome', hunts: [] });
+  assert.equal((await sessionOf('farm-3')).sessionSummary, null);
+  sendPacket(wc, 'farm-3', { t: 'estado', state: { ...PLAYER, full: true } });
+  sendPacket(wc, 'farm-3', KILL);
+  const slot = await sessionOf('farm-3');
+  assert.equal(slot.connected, true);
+  assert.equal(slot.sessionSummary.defeats, 1);
+});
+
+test('saving and resetting the game URL use the matching preload origin and keep the account partition', async () => {
+  await startSlot('farm-1');
+  await startSlot('farm-3');
+  const original = viewOf('farm-1');
+  const originalFrame = mainFrameEvent(original.webContents);
+  harness.ipc.on.get('game:catalog')(originalFrame, { species: [{ pokeId: 3 }] });
+  harness.ipc.on.get('game:item-catalog')(originalFrame, { items: [REVIVE] });
+  assert.deepEqual(harness.ipc.handle.get('game:needs-catalog')(originalFrame), { species: false, items: false });
+  await harness.invoke('client:slot-action', { slotId: 'farm-3', action: 'hibernate' });
+  const lastFarmView = viewOf('farm-3');
+  const url = 'https://example.invalid/app';
+
+  harness.invoke('client:save-config', { gameUrl: url });
+  const updated = viewOf('farm-1');
+  assert.deepEqual(harness.ipc.handle.get('game:needs-catalog')(mainFrameEvent(updated.webContents)),
+    { species: true, items: true });
+  assert.notEqual(updated, original);
+  assert.equal(original.webContents.isDestroyed(), true);
+  assert.equal(updated.webContents.getURL(), url);
+  assert.ok(updated.webPreferences.additionalArguments.includes('--pokeidle-origin=https://example.invalid'));
+  assert.equal(updated.webPreferences.partition, original.webPreferences.partition);
+  assert.equal(viewOf('farm-3'), lastFarmView);
+  assert.equal((await sessionOf('farm-3')).url, url);
+  assert.equal((await startSlot('farm-3')).getURL(), url);
+
+  await harness.invoke('client:slot-action', { slotId: 'farm-3', action: 'hibernate' });
+  harness.invoke('client:reset-config');
+  const restored = viewOf('farm-1');
+  assert.notEqual(restored, updated);
+  assert.equal(restored.webContents.getURL(), 'https://pokeidle.io/app');
+  assert.ok(restored.webPreferences.additionalArguments.includes('--pokeidle-origin=https://pokeidle.io'));
+  assert.equal(restored.webPreferences.partition, original.webPreferences.partition);
+  assert.equal((await startSlot('farm-3')).getURL(), 'https://pokeidle.io/app');
+});
+
+test('the auth popup filter requires HTTPS and a matching DNS domain for external providers', async () => {
+  const wc = await startSlot('farm-1');
+  const handler = wc.windowOpenHandler;
+  for (const url of ['https://pokeidle.io/app', 'https://google.com/', 'https://accounts.google.com/']) {
+    assert.equal(handler({ url }).action, 'allow', url);
+  }
+  for (const url of ['http://accounts.google.com/', 'https://other-google.com/']) {
+    assert.equal(handler({ url }).action, 'deny', url);
+  }
+});
+
+test('game species catalog ignores IPC from non-slot renderers', async () => {
+  await startSlot('farm-1');
+  const before = await harness.invoke('client:get-state');
+
+  harness.ipc.on.get('game:catalog')(
+    { sender: {} },
+    { version: 'untrusted', species: [{ pokeId: 90001 }, { pokeId: 90002 }] },
+  );
+
+  const after = await harness.invoke('client:get-state');
+  assert.equal(after.catalogSize, before.catalogSize);
+  assert.equal(after.catalogLoaded, before.catalogLoaded);
+});
+
+test('Auto Heal handles a wipe before the Center state and resumes on Nurse Joy confirmation with stale HP', async () => {
+  const slotId = 'main';
+  const wc = await startSlot(slotId);
+  harness.invoke('client:set-auto-heal', { slotId, enabled: true });
+  const pokemon = {
+    ...PLAYER.pokemons[0],
+    stats: { hp: 100, atk: 500, def: 500, spAtk: 500, spDef: 500, speed: 500 },
+  };
+  const hunt = { slug: 'route-one', level: 1, spawns: [{ pokeId: 3, weight: 10 }] };
+  const species = [
+    { pokeId: 6, type1: 'FIRE', attacks: [{ name: 'Ember', type: 'FIRE', category: 'SPECIAL', power: 40, learnLevel: 1 }] },
+    { pokeId: 3, type1: 'GRASS', baseHp: 40, baseAtk: 10, baseDef: 10, baseSpDef: 10 },
+  ];
+  harness.ipc.on.get('game:catalog')(mainFrameEvent(wc), { species });
+  sendPacket(wc, slotId, {
+    t: 'estado',
+    state: { ...PLAYER, full: true, pokemons: [pokemon], noCentro: false, huntSlug: hunt.slug },
+  });
+  sendPacket(wc, slotId, {
+    t: 'welcome',
+    hunts: [hunt],
+  });
+  const healActions = () => wc.sent
+    .filter(({ channel }) => ['game:center-heal', 'game:hunt-select'].includes(channel))
+    .map(({ channel }) => channel);
+
+  sendPacket(wc, slotId, { t: 'batalha', ev: [{ k: 'centro', motivo: 'morte' }] });
+  assert.deepEqual(healActions(), []);
+  sendPacket(wc, slotId, { t: 'estado', state: { noCentro: true } });
+  assert.deepEqual(healActions(), ['game:center-heal']);
+
+  sendPacket(wc, slotId, { t: 'estado', state: { pkMud: [{ ...pokemon, hp: 0 }] } });
+  assert.deepEqual(healActions(), ['game:center-heal']);
+  sendPacket(wc, slotId, { t: 'batalha', ev: [{ k: 'joy', fala: 'jaCurado' }] });
+  assert.deepEqual(healActions(), ['game:center-heal', 'game:hunt-select']);
+  assert.equal(wc.sent.find(({ channel }) => channel === 'game:hunt-select').payload.slug, hunt.slug);
+
+  // Another wipe while the resume is in flight starts healing again. This time
+  // the updated HP arrives without a Nurse Joy event.
+  sendPacket(wc, slotId, { t: 'batalha', ev: [{ k: 'centro', motivo: 'morte' }] });
+  assert.equal(healActions().at(-1), 'game:center-heal');
+  sendPacket(wc, slotId, { t: 'estado', state: { pkMud: [pokemon] } });
+  assert.deepEqual(healActions(), ['game:center-heal', 'game:hunt-select', 'game:center-heal', 'game:hunt-select']);
+  harness.invoke('client:set-auto-heal', { slotId, enabled: false });
+});
+
+
+test('dashboard IPC channels refuse renderers other than the main window', async () => {
+  const wc = await startSlot('farm-2');
+  await assert.rejects(
+    async () => harness.ipc.handle.get('client:save-config')({ sender: wc }, { gameUrl: 'https://evil.invalid/' }),
+    /Refused client:save-config/,
+  );
+  await assert.rejects(async () => harness.ipc.handle.get('client:get-state')({}), /Refused client:get-state/);
+  const shell = harness.windows[0].webContents;
+  assert.throws(() => harness.ipc.handle.get('client:get-state')({ sender: shell, senderFrame: {} }), /Refused/);
+  assert.equal((await harness.invoke('client:get-state')).config.gameUrl, 'https://pokeidle.io/app');
+});
+
+test('capture dispatch releases stale reservations and advances on either battle event format', async (t) => {
+  const slotId = 'farm-3';
+  const wc = await startSlot(slotId);
+  t.after(() => harness.invoke('client:slot-action', { slotId, action: 'hibernate' }));
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  sendPacket(wc, slotId, { t: 'welcome', estado: { ...PLAYER, balls: { 1: 5 } }, ballCatalog: [{ id: 1 }] });
+  await harness.invoke('client:set-auto-capture', { slotId, enabled: true });
+  const throws = () => wc.sent.filter(message => message.channel === 'game:ball-throw').map(message => message.payload);
+  sendPacket(wc, slotId, { t: 'campo.init', mobs: [1, 2, 3, 4, 5].map(s => ({ s, x: true, xr: s === 4 ? 10 : 30000 })) });
+  assert.deepEqual(throws().map(request => request.slot), [1]);
+  t.mock.timers.tick(20);
+  sendPacket(wc, slotId, { t: 'campo', fora: [2], mobs: [{ s: 3, x: false }, { s: 6, x: true }] });
+  sendPacket(wc, slotId, { t: 'batalha', ev: [{ k: 'bola', s: 1 }] });
+  assert.deepEqual(throws().map(request => request.slot), [1, 5]);
+  sendPacket(wc, slotId, { t: 'batalha', ev: [{ t: 'bola', slot: 5 }] });
+  assert.deepEqual(throws().map(request => request.slot), [1, 5, 6]);
+  const rejected = throws().at(-1);
+  harness.ipc.on.get('game:ball-throw-result')(mainFrameEvent(wc), { slotId, requestId: rejected.requestId, sent: false });
+  t.mock.timers.tick(250);
+  assert.equal(throws().length, 4);
+  assert.equal(throws().at(-1).slot, 6);
+  assert.notEqual(throws().at(-1).requestId, rejected.requestId);
+  await harness.invoke('client:set-auto-capture', { slotId, enabled: false });
+});
+
+test('catalog requests require the current account document at its configured origin', async () => {
+  const wc = await startSlot('farm-3');
+  const needsCatalog = harness.ipc.handle.get('game:needs-catalog');
+  assert.ok(needsCatalog(mainFrameEvent(wc)));
+  assert.throws(() => needsCatalog({ sender: wc, senderFrame: null }), /Refused/);
+  assert.throws(() => needsCatalog({ sender: wc, senderFrame: { origin: wc.mainFrame.origin } }), /Refused/);
+  await wc.loadURL('https://example.invalid/login');
+  assert.throws(() => needsCatalog(mainFrameEvent(wc)), /Refused/);
+  await harness.invoke('client:slot-action', { slotId: 'farm-3', action: 'hibernate' });
+});
+
+test('a crashed renderer drops the stale session, detaches, and schedules an automatic reload', async () => {
+  const wc = await startSlot('farm-2');
+  sendPacket(wc, 'farm-2', { t: 'welcome', hunts: [], estado: PLAYER });
+  sendPacket(wc, 'farm-2', KILL);
+  assert.equal((await sessionOf('farm-2')).connected, true);
+
+  wc.emit('render-process-gone', {}, { reason: 'oom', exitCode: 1 });
+  const crashed = await sessionOf('farm-2');
+  assert.equal(crashed.status, 'crashed');
+  assert.equal(crashed.connected, false);
+  assert.equal(crashed.sessionSummary, null);
+  assert.equal(crashed.recovering, true);
+
+  // The manual Restart (reload) starts a new navigation and cancels the pending retry.
+  wc.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'https://pokeidle.io/app' });
+  const reloading = await sessionOf('farm-2');
+  assert.equal(reloading.status, 'loading');
+  assert.equal(reloading.recovering, false);
+});
+
+test('a failed page load schedules an automatic retry', async () => {
+  const wc = await startSlot('farm-2');
+  wc.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'https://pokeidle.io/app' });
+  wc.emit('did-fail-load', {}, -106, 'ERR_INTERNET_DISCONNECTED', 'https://pokeidle.io/app?token=secret', true);
+  const failed = await sessionOf('farm-2');
+  assert.equal(failed.status, 'failed');
+  assert.equal(failed.recovering, true);
+  await harness.invoke('client:slot-action', { slotId: 'farm-2', action: 'hibernate' });
+  assert.equal((await sessionOf('farm-2')).recovering, false);
+});
+
+test('events from a closed view cannot change the slot that replaced it', async () => {
+  const oldWc = await startSlot('farm-2');
+  await harness.invoke('client:slot-action', { slotId: 'farm-2', action: 'hibernate' });
+  const newWc = await startSlot('farm-2');
+  sendPacket(newWc, 'farm-2', { t: 'welcome', hunts: [], estado: PLAYER });
+  sendPacket(newWc, 'farm-2', KILL);
+
+  oldWc.emit('render-process-gone', {}, { reason: 'clean-exit' });
+  oldWc.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'https://pokeidle.io/app' });
+  oldWc.emit('did-fail-load', {}, -105, 'ERR_NAME_NOT_RESOLVED', 'https://pokeidle.io/app', true);
+  const slot = await sessionOf('farm-2');
+  assert.equal(slot.status, 'running');
+  assert.equal(slot.sessionSummary.defeats, 1);
+});
+
+test('account sessions deny device and location permissions but keep game permissions', async () => {
+  await startSlot('farm-1');
+  const { permissionHandler: handler, permissionCheck } = harness.sessions.get('persist:pokeidle-farm-1');
+  assert.equal(typeof handler, 'function');
+  const decide = (permission) => {
+    let granted;
+    handler(null, permission, (value) => { granted = value; });
+    return granted;
+  };
+  for (const permission of ['geolocation', 'media', 'hid', 'usb', 'serial']) {
+    assert.equal(decide(permission), false, permission);
+    assert.equal(permissionCheck(null, permission), false, permission);
+  }
+  for (const permission of ['notifications', 'fullscreen', 'clipboard-sanitized-write']) {
+    assert.equal(decide(permission), true, permission);
+    assert.equal(permissionCheck(null, permission), true, permission);
+  }
+});
+
+test('the dashboard window cannot be navigated away and opens links externally', async () => {
+  await new Promise((resolve) => setImmediate(resolve));
+  const shell = harness.windows[0].webContents;
+  let prevented = false;
+  shell.emit('will-navigate', { preventDefault: () => { prevented = true; } }, 'file:///dropped.html');
+  assert.equal(prevented, true);
+  assert.equal(shell.windowOpenHandler({ url: 'https://github.com/' }).action, 'deny');
+});
+
+test('a routine telemetry write finishing after quit cannot overwrite the final snapshot', async (t) => {
+  const wc = await startSlot('farm-1');
+  const file = path.join(harness.appPaths.get('userData'), 'field-telemetry.json');
+  const started = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const deadline = setTimeout(() => started.reject(new Error('No telemetry write started')), 6000);
+  t.after(() => { clearTimeout(deadline); resume.resolve(); });
+  const write = fs.promises.writeFile.bind(fs.promises);
+  t.mock.method(fs.promises, 'writeFile', async (name, ...args) => {
+    await write(name, ...args);
+    if (name === file + '.async.tmp') {
+      started.resolve();
+      await resume.promise;
+    }
+  });
+  const renames = [];
+  const rename = fs.promises.rename.bind(fs.promises);
+  t.mock.method(fs.promises, 'rename', (...args) => {
+    const operation = rename(...args);
+    renames.push(operation);
+    return operation;
+  });
+  sendPacket(wc, 'farm-1', { t: 'campo.init', slug: 'first', layout: 'early' });
+  await started.promise;
+  sendPacket(wc, 'farm-1', { t: 'campo.init', slug: 'last', layout: 'final' });
+  harness.appEvents.get('before-quit')();
+  resume.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  await Promise.all(renames);
+  const zones = JSON.parse(fs.readFileSync(file, 'utf8'))['farm-1'].zones;
+  assert.equal(zones.first.layout, 'early');
+  assert.equal(zones.last?.layout, 'final');
+});

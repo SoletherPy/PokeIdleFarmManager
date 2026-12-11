@@ -4,6 +4,13 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   electron-test:
     runs-on: ${{ matrix.os }}
@@ -18,4 +25,11 @@ jobs:
           node-version: "22"
       - run: npm ci
       - name: Run Electron client and /hunt engine tests
-        run: node --test tests/*.test.js
+        if: runner.os != 'Linux'
+        run: npm test
+      - name: Run Electron tests with a virtual display on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm test
+      - name: Check the offline responsive UI and the native dashboard
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run test:ui

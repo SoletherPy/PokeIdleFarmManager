@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for improving PokeIdle Farm Manager.
+Thank you for improving PokeIdle Field Station.
 
 ## Ground rules
 

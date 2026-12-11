@@ -1,6 +1,16 @@
 'use strict';
 
-function startAutoUpdate(app, updater, logger = console, platform = process.platform) {
+// Farming sessions often run for days; without a periodic check an update published after
+// startup would never be found until the app was restarted.
+const DEFAULT_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+
+function startAutoUpdate(
+  app,
+  updater,
+  logger = console,
+  platform = process.platform,
+  { checkIntervalMs = DEFAULT_CHECK_INTERVAL_MS } = {},
+) {
   if (!app.isPackaged || platform === 'darwin') return false;
 
   const reportError = (error) => {
@@ -11,16 +21,32 @@ function startAutoUpdate(app, updater, logger = console, platform = process.plat
   updater.autoInstallOnAppQuit = true;
   updater.on('error', reportError);
 
-  try {
-    const check = updater.checkForUpdatesAndNotify();
-    if (check && typeof check.catch === 'function') {
-      check.catch(reportError);
+  let downloaded = false;
+  if (typeof updater.once === 'function') {
+    updater.once('update-downloaded', () => {
+      downloaded = true;
+    });
+  }
+
+  const check = () => {
+    if (downloaded) return;
+    try {
+      const pending = updater.checkForUpdatesAndNotify();
+      if (pending && typeof pending.catch === 'function') {
+        pending.catch(reportError);
+      }
+    } catch (error) {
+      reportError(error);
     }
-  } catch (error) {
-    reportError(error);
+  };
+
+  check();
+  if (Number.isFinite(checkIntervalMs) && checkIntervalMs > 0) {
+    const timer = setInterval(check, checkIntervalMs);
+    timer.unref?.();
   }
 
   return true;
 }
 
-module.exports = { startAutoUpdate };
+module.exports = { DEFAULT_CHECK_INTERVAL_MS, startAutoUpdate };

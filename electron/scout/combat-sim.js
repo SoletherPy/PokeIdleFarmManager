@@ -54,14 +54,27 @@ function createTypeMatchupLookup(worldRules) {
     ?? worldRules?.ampliacaoHunt
     ?? 1.5;
 
+  // Nested maps avoid building a string key on every lookup (this runs for every move of
+  // every species in every zone). Nullish defender types share the '' bucket as before.
   const memo = new Map();
   return (attackType, defenderTypeA, defenderTypeB) => {
-    const cacheKey = `${attackType}|${defenderTypeA ?? ''}|${defenderTypeB ?? ''}`;
-    let resolved = memo.get(cacheKey);
+    const keyA = defenderTypeA ?? '';
+    const keyB = defenderTypeB ?? '';
+    let byDefenderA = memo.get(attackType);
+    if (byDefenderA === undefined) {
+      byDefenderA = new Map();
+      memo.set(attackType, byDefenderA);
+    }
+    let byDefenderB = byDefenderA.get(keyA);
+    if (byDefenderB === undefined) {
+      byDefenderB = new Map();
+      byDefenderA.set(keyA, byDefenderB);
+    }
+    let resolved = byDefenderB.get(keyB);
     if (resolved === undefined) {
       const raw = computeRawTypeMultiplier(attackType, defenderTypeA, defenderTypeB ?? null, typeChart);
       resolved = amplifyWildTypeMultiplier(raw, amplification);
-      memo.set(cacheKey, resolved);
+      byDefenderB.set(keyB, resolved);
     }
     return resolved;
   };
@@ -133,9 +146,11 @@ function calculateHitDamage(level, movePower, attackStat, defenseStat, hasStab, 
   return core * stabFactor * effectiveness * BATTLE_CONSTANTS.averageDamageRoll;
 }
 
+const BASE_STAT_FIELD_ENTRIES = Object.freeze(Object.entries(BASE_STAT_FIELDS));
+
 function computeWildBaseStats(species, zoneLevel, ivValue = BATTLE_CONSTANTS.averageWildIv) {
   const computed = {};
-  for (const [statKey, speciesField] of Object.entries(BASE_STAT_FIELDS)) {
+  for (const [statKey, speciesField] of BASE_STAT_FIELD_ENTRIES) {
     computed[statKey] = (((species?.[speciesField] ?? 0) + 2 * ivValue) * zoneLevel) / 100;
   }
   return computed;
@@ -220,17 +235,35 @@ function computeTravelSeconds(layoutSeconds, combatSeconds) {
 }
 
 function simulateCombatSecondsPerDefeat(preparedMoves, basicStrike, globalGapSec, hpDistribution, travelSec) {
+  // Hot loop (millions of iterations per Route Scout run). Moves are copied into
+  // priority-ordered typed arrays so the strike scan is a tight sequential loop; every
+  // floating-point operation is performed in the same order as the reference algorithm,
+  // so results are bit-identical.
   const priorityIndices = preparedMoves
     .map((_, index) => index)
     .filter((index) => preparedMoves[index].damage > 0)
     .sort((left, right) => preparedMoves[right].damage - preparedMoves[left].damage);
 
-  const moveReadyAt = preparedMoves.map(() => 0);
+  const moveCount = priorityIndices.length;
+  const moveDamage = new Float64Array(moveCount);
+  const moveCooldown = new Float64Array(moveCount);
+  const moveReadyAt = new Float64Array(moveCount);
+  for (let slot = 0; slot < moveCount; slot += 1) {
+    const move = preparedMoves[priorityIndices[slot]];
+    moveDamage[slot] = move.damage;
+    moveCooldown[slot] = move.cooldownSec;
+  }
+
+  const basicDamage = basicStrike.damage;
+  const basicCooldown = basicStrike.cooldownSec;
+  const basicEnabled = basicDamage > 0;
+  const maxStrikes = PACING_MODEL.maxStrikesPerDefeat;
   let basicReadyAt = 0;
   let clockSec = 0;
   let totalCombatSec = 0;
 
-  for (const targetHp of hpDistribution) {
+  for (let sampleIdx = 0; sampleIdx < hpDistribution.length; sampleIdx += 1) {
+    const targetHp = hpDistribution[sampleIdx];
     let accumulatedDamage = 0;
     const engagementStartSec = clockSec;
     let lastStrikeAtSec = clockSec;
@@ -238,33 +271,30 @@ function simulateCombatSecondsPerDefeat(preparedMoves, basicStrike, globalGapSec
 
     while (accumulatedDamage < targetHp) {
       strikeCount += 1;
-      if (strikeCount > PACING_MODEL.maxStrikesPerDefeat) {
+      if (strikeCount > maxStrikes) {
         return Infinity;
       }
 
-      let readyMoveIdx = -1;
-      for (const candidateIdx of priorityIndices) {
-        if (moveReadyAt[candidateIdx] <= clockSec) {
-          readyMoveIdx = candidateIdx;
-          break;
-        }
+      let readyMoveIdx = 0;
+      while (readyMoveIdx < moveCount && !(moveReadyAt[readyMoveIdx] <= clockSec)) {
+        readyMoveIdx += 1;
       }
 
-      if (readyMoveIdx >= 0) {
-        accumulatedDamage += preparedMoves[readyMoveIdx].damage;
-        moveReadyAt[readyMoveIdx] = clockSec + preparedMoves[readyMoveIdx].cooldownSec;
+      if (readyMoveIdx < moveCount) {
+        accumulatedDamage += moveDamage[readyMoveIdx];
+        moveReadyAt[readyMoveIdx] = clockSec + moveCooldown[readyMoveIdx];
         lastStrikeAtSec = clockSec;
         clockSec += globalGapSec;
-      } else if (basicStrike.damage > 0 && basicReadyAt <= clockSec) {
-        accumulatedDamage += basicStrike.damage;
-        basicReadyAt = clockSec + basicStrike.cooldownSec;
+      } else if (basicEnabled && basicReadyAt <= clockSec) {
+        accumulatedDamage += basicDamage;
+        basicReadyAt = clockSec + basicCooldown;
         lastStrikeAtSec = clockSec;
         clockSec += globalGapSec;
       } else {
-        let earliestReadySec = basicStrike.damage > 0 ? basicReadyAt : Infinity;
-        for (const candidateIdx of priorityIndices) {
-          if (moveReadyAt[candidateIdx] < earliestReadySec) {
-            earliestReadySec = moveReadyAt[candidateIdx];
+        let earliestReadySec = basicEnabled ? basicReadyAt : Infinity;
+        for (let slot = 0; slot < moveCount; slot += 1) {
+          if (moveReadyAt[slot] < earliestReadySec) {
+            earliestReadySec = moveReadyAt[slot];
           }
         }
         if (!Number.isFinite(earliestReadySec)) {

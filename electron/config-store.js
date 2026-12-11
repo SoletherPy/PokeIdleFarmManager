@@ -75,8 +75,8 @@ function normalizeClientConfig(raw = {}, legacyRaw = null) {
 
   const accounts = ACCOUNT_SLOTS.map((slot, index) => {
     const byId = rawAccounts.find((item) => item && typeof item === 'object' && item.id === slot.id);
-    const byIndex = !byId && rawAccounts[index] && typeof rawAccounts[index] === 'object' ? rawAccounts[index] : null;
-    const candidate = byId || byIndex || {};
+    const byIndex = rawAccounts[index];
+    const candidate = byId ?? (byIndex?.id == null ? byIndex : null) ?? {};
     const trimmed = String(candidate.name ?? slot.name).trim().slice(0, 80);
     return {
       id: slot.id,
@@ -112,18 +112,24 @@ function createConfigStore(dataDir = resolveAppDataDir()) {
   const legacyConfigPath = path.join(dataDir, 'config.json');
 
   function readJsonIfExists(filePath) {
-    if (!fs.existsSync(filePath)) return null;
     try {
       return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    } catch {
+    } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      if (!(error instanceof SyntaxError)) throw error;
+      const backupPath = `${filePath}.corrupt-${Date.now()}`;
+      fs.renameSync(filePath, backupPath);
+      console.warn(`[Config] Invalid JSON in ${path.basename(filePath)} was moved to ${backupPath}:`, error);
       return null;
     }
   }
 
-  function writeAtomic(config) {
+  function save(config) {
     const tmpPath = `${configPath}.tmp`;
     fs.writeFileSync(tmpPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
     fs.renameSync(tmpPath, configPath);
+    current = config;
+    return structuredClone(current);
   }
 
   let current = (() => {
@@ -151,15 +157,10 @@ function createConfigStore(dataDir = resolveAppDataDir()) {
           ...(partial?.windowBounds && typeof partial.windowBounds === 'object' ? partial.windowBounds : {}),
         },
       };
-      current = normalizeClientConfig(merged);
-      writeAtomic(current);
-      return structuredClone(current);
+      return save(normalizeClientConfig(merged));
     },
     reset() {
-      const preservedBounds = current.windowBounds;
-      current = normalizeClientConfig({ windowBounds: preservedBounds });
-      writeAtomic(current);
-      return structuredClone(current);
+      return save(normalizeClientConfig({ windowBounds: current.windowBounds }));
     },
   };
 }

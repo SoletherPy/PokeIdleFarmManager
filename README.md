@@ -1,24 +1,27 @@
-# PokeIdle Farm Manager
+# PokeIdle Field Station
 
 [![CI](https://github.com/SoletherPy/PokeIdleFarmManager/actions/workflows/ci.yml/badge.svg)](https://github.com/SoletherPy/PokeIdleFarmManager/actions/workflows/ci.yml)
 
-A multi-account Electron desktop client for PokeIdle. It embeds four isolated sessions (**Main**, **Farm 1**, **Farm 2**, and **Farm 3**) inside one native window using separate persistent Chromium storage partitions, and includes the built-in passive **Route Scout**.
+Field Station is the new interface for PokeIdle Farm Manager. The Electron desktop client embeds four isolated sessions (**Main**, **Farm 1**, **Farm 2**, and **Farm 3**) inside one native window using separate persistent Chromium storage partitions, and includes the built-in passive **Route Scout**.
 
-Current version: **0.2.0-dev** (latest tagged release: **0.1.0**). See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Current version: **0.2.1**. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Highlights
 
 - Four fixed account slots: Main, Farm 1, Farm 2, and Farm 3 with 100% isolated cookies, storage, and logins
-- Single-window embedded Electron desktop client with instant tabs, **2x2 Grid** mode, per-slot **Hibernate** (0 MB renderer RAM when idle), Farm FPS cap, and live RAM monitor
+- Single-window embedded Electron desktop client with instant tabs, **2x2 Grid** mode, per-slot **Hibernate** (0 MB renderer RAM when idle), a configurable Farm FPS cap in Low-RAM Grid mode, and a live RAM monitor. Low-RAM mode defaults the game's Optimized setting on when unset; hidden profiles temporarily use Ultra Battery Saver and restore their previous preference when shown again.
 - Built-in passive **Route Scout** (route rewards, combat estimates, Shiny and Shard rates, and Bounty Board comparisons) — local calculations, zero gameplay automation
+- Active account sessions automatically maintain at least one basic Revive, buying one when the stock is empty
 - Shared Chromium process for all four account sessions
 - Windows, macOS, and Linux support
 - English, Brazilian Portuguese, and Spanish interface languages
 - Local-only settings and account-partition data with safe settings reset
 
-## Dashboard preview
+## Field Station dashboard
 
-![PokeIdle Farm Manager dashboard with Route Scout open beside account cards, showing live session statuses and route rankings](docs/images/dashboard-preview.png)
+![Original pixel artwork from the Field Station dashboard showing the lookout above a mountain lake](electron/ui/assets/lookout.png)
+
+The dashboard brings session controls, memory usage and account summaries into one view. Open the compass on an account card to inspect that account's Route Scout results. To try the dashboard with sample sessions in a browser, run `npm run preview` and open the local address it prints. [UI test guide](field-station/TESTING.md)
 
 ## Requirements
 
@@ -51,20 +54,23 @@ cd PokeIdleFarmManager
 ```
 
 ```bash
-npm install
+npm ci
 npm start
 ```
 
-The `Launch_Client.bat` and `launch_client.sh` scripts are optional source-checkout launchers; they are not required for the installed Windows app.
+Running `npm start` opens Field Station with your existing Farm Manager logins, language and per-account preferences. From a source checkout, `Launch_Client.bat` on Windows and `sh ./launch_client.sh` on Linux or macOS open the same app.
 
-Inside the desktop client:
-- Switch instantly between **Dashboard**, **Main**, **Farm 1–3**, **2x2 Grid**, and **Settings**.
+With the desktop client open, you can use the following controls.
+
+- Switch instantly between **Dashboard**, **Main**, **Farm 1–3**, **2×2 Grid**, **Automation**, and **Settings**.
 - Click **Hibernate** on any idle slot (or **Hibernate Farms**) to unload its renderer and free RAM while preserving its saved login on disk.
 - Click **Route Scout** to open its dockable route rankings and Bounty Board for any active account.
 
 ## Automatic updates
 
-Installed Windows and Linux AppImage releases check GitHub Releases on startup, download updates in the background, and install them when the app exits. macOS packages are unsigned and require manual updates. Releases are published together when a matching `v*` version tag is pushed.
+Installed Windows and Linux AppImage releases check GitHub Releases on startup and every six hours until an update is downloaded. They install it when the app exits. macOS packages are unsigned and require manual updates. Releases are published together when a matching `v*` version tag is pushed.
+
+The source launchers can fast-forward a clean `main` checkout from the official origin before starting. Set `POKEIDLE_MANAGER_SKIP_UPDATE=1` to launch the current checkout without fetching changes. Both launchers check for Electron and the updater dependency.
 
 ## Account sessions
 
@@ -87,6 +93,8 @@ Do not remove the application's data folder if you want to retain account sessio
 | Node.js is missing | Node.js is only required to run from source or build the app; use the Windows installer for normal use. |
 | Electron does not install while developing | Check your network connection and run `npm install` in the project folder. |
 | The installed app does not update | Windows and Linux updates are published with tagged releases; check the app's network access and the latest GitHub release. Linux updates require launching the distributed AppImage. macOS updates are manual. |
+| An account view crashed or lost its connection | The client reloads it automatically (crashes up to 3 times in 10 minutes; connection errors with a backoff of up to 5 minutes). Use **Reload Session** to retry immediately. |
+| Reporting a bug | Attach `logs/main.log` from the local data folder (Settings → open data folder). It does not record passwords or cookies, and URLs are logged without query strings. |
 
 ## Help and community
 
@@ -103,6 +111,8 @@ Run the automated tests:
 ```bash
 npm test
 ```
+
+For the browser and native dashboard checks, run `npm run test:ui` from a graphical desktop session. Both checks use temporary profiles. [UI test guide](field-station/TESTING.md)
 
 Build a package locally on its target platform:
 

@@ -3,112 +3,52 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self';">
-  <meta name="description" content="Embedded multi-account desktop client for PokeIdle with isolated sessions and Route Scout." data-i18n-attr="content:app.description">
-  <title data-i18n="app.fullTitle">PokeIdle Farm Manager</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'none'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title data-i18n="app.fullTitle">PokeIdle Field Station</title>
+  <link rel="icon" type="image/png" href="assets/station.png">
   <link rel="stylesheet" href="styles.css">
+  <script defer src="icons.js"></script>
+  <script defer src="app.js"></script>
 </head>
 <body>
-  <div class="client-app" id="client-app">
-    <header class="client-topbar" role="banner">
-      <button class="brand" id="brand-home" type="button" data-view="dashboard" aria-label="PokeIdle Client">
-        <img class="brand-mark" src="../../web/assets/pokeidle/logo-bola-180.png" alt="">
-        <span class="brand-title" data-i18n="app.title">PokeIdle Client</span>
+  <div class="app-layout" id="client-app">
+    <aside class="rail" aria-label="PokeIdle Field Station">
+      <button class="brand" id="brand-home" type="button" data-view="dashboard" aria-label="PokeIdle Field Station">
+        <img src="assets/station.png" width="42" height="42" alt="">
+        <span class="brand-copy"><span class="brand-kicker">POKEIDLE</span><span class="brand-title" data-i18n="app.title">Field Station</span></span>
       </button>
-
-      <nav class="topbar-nav" id="topbar-nav" aria-label="Client views">
-        <button class="nav-tab active" type="button" data-view="dashboard">
-          <span class="nav-icon" aria-hidden="true">
-            <svg viewBox="0 0 20 20" fill="none">
-              <rect x="2" y="2" width="6.5" height="6.5" fill="#ffe9a3" stroke="#3b1722" stroke-width="1.5"></rect>
-              <rect x="11.5" y="2" width="6.5" height="6.5" fill="#e77ad2" stroke="#3b1722" stroke-width="1.5"></rect>
-              <rect x="2" y="11.5" width="6.5" height="6.5" fill="#e7a86d" stroke="#3b1722" stroke-width="1.5"></rect>
-              <rect x="11.5" y="11.5" width="6.5" height="6.5" fill="#8be0ff" stroke="#3b1722" stroke-width="1.5"></rect>
-            </svg>
-          </span>
-          <span class="nav-label" data-i18n="nav.dashboard">Dashboard</span>
-        </button>
-
-        <button class="nav-tab" type="button" data-view="main" data-slot-tab="main">
-          <span class="status-dot" data-nav-dot="main" aria-hidden="true"></span>
-          <img class="nav-img" src="../../web/assets/pokeidle/logo-bola-180.png" alt="">
-          <span class="nav-label" data-slot-label="main">Main</span>
-        </button>
-
-        <button class="nav-tab" type="button" data-view="farm-1" data-slot-tab="farm-1">
-          <span class="status-dot" data-nav-dot="farm-1" aria-hidden="true"></span>
-          <img class="nav-img" src="../../web/assets/pokeidle/menu-mapa.png" alt="">
-          <span class="nav-label" data-slot-label="farm-1">Farm 1</span>
-        </button>
-
-        <button class="nav-tab" type="button" data-view="farm-2" data-slot-tab="farm-2">
-          <span class="status-dot" data-nav-dot="farm-2" aria-hidden="true"></span>
-          <img class="nav-img" src="../../web/assets/pokeidle/menu-pokedex.png" alt="">
-          <span class="nav-label" data-slot-label="farm-2">Farm 2</span>
-        </button>
-
-        <button class="nav-tab" type="button" data-view="farm-3" data-slot-tab="farm-3">
-          <span class="status-dot" data-nav-dot="farm-3" aria-hidden="true"></span>
-          <span class="nav-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none">
-              <path d="M12 20V10" stroke="#ffe9a3" stroke-width="2" stroke-linecap="round"></path>
-              <path d="M12 13c-4.1 0-7-2.2-7-6.5 4.1 0 7 2.2 7 6.5Z" fill="#7ff069" stroke="#3b1722" stroke-width="1.5" stroke-linejoin="round"></path>
-              <path d="M12 10c0-4 2.4-6.5 7-6.5 0 4.3-2.9 6.5-7 6.5Z" fill="#e7a86d" stroke="#3b1722" stroke-width="1.5" stroke-linejoin="round"></path>
-              <path d="M8.5 20h7" stroke="#e7a86d" stroke-width="2" stroke-linecap="round"></path>
-            </svg>
-          </span>
-          <span class="nav-label" data-slot-label="farm-3">Farm 3</span>
-        </button>
-
-        <button class="nav-tab" type="button" data-view="grid">
-          <span class="nav-icon" aria-hidden="true">
-            <svg viewBox="0 0 20 20" fill="none">
-              <rect x="2" y="2" width="16" height="16" rx="2" stroke="#ffe9a3" stroke-width="1.6" fill="#33202b"></rect>
-              <line x1="10" y1="2" x2="10" y2="18" stroke="#ffe9a3" stroke-width="1.5"></line>
-              <line x1="2" y1="10" x2="18" y2="10" stroke="#ffe9a3" stroke-width="1.5"></line>
-            </svg>
-          </span>
-          <span class="nav-label" data-i18n="nav.grid">2x2 Grid</span>
-        </button>
-
-        <button class="nav-tab" type="button" data-view="settings">
-          <span class="nav-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none">
-              <path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z" fill="#ffe9a3" stroke="#3b1722" stroke-width="1.8"></path>
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 .92-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51.92H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke="#f1d3b7" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
-            </svg>
-          </span>
-          <span class="nav-label" data-i18n="nav.settings">Settings</span>
-        </button>
-      </nav>
-
-      <div class="topbar-controls">
-        <span class="ram-pill" id="ram-badge" title="Client RAM">RAM — MB</span>
-
-        <div class="slot-quick-actions" id="slot-quick-actions" hidden>
-          <button class="icon-btn secondary" id="quick-reload" type="button" data-i18n-attr="title:topbar.reload;aria-label:topbar.reload">
-            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-              <path d="M15.8 9.2A5.8 5.8 0 1 0 14.3 14" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
-              <path d="M16 4.5v5h-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
-            </svg>
-          </button>
-          <button class="icon-btn secondary" id="quick-mute" type="button" data-i18n-attr="title:topbar.mute;aria-label:topbar.mute">
-            <span id="quick-mute-icon" aria-hidden="true">🔊</span>
-          </button>
-          <button class="compact-btn secondary" id="quick-hibernate" type="button" data-i18n="topbar.hibernate">Hibernate</button>
+      <nav id="topbar-nav" data-i18n-attr="aria-label:station.workspace">
+        <div class="nav-group">
+          <h2 class="micro rail-heading" data-i18n="station.workspace">Workspace</h2>
+          <button class="nav-tab active" type="button" data-view="dashboard" data-i18n-attr="title:nav.dashboard"><span data-glyph="dashboard" aria-hidden="true"></span><span class="nav-label" data-i18n="nav.dashboard">Dashboard</span></button>
+          <button class="nav-tab" type="button" data-view="grid" data-i18n-attr="title:nav.grid"><span data-glyph="grid" aria-hidden="true"></span><span class="nav-label" data-i18n="nav.grid">2×2 Grid</span></button>
+          <button class="nav-tab" type="button" data-view="automation" data-i18n-attr="title:nav.automation"><span data-glyph="automation" aria-hidden="true"></span><span class="nav-label" data-i18n="nav.automation">Automation</span></button>
+          <button class="nav-tab" type="button" data-view="settings" data-i18n-attr="title:nav.settings"><span data-glyph="settings" aria-hidden="true"></span><span class="nav-label" data-i18n="nav.settings">Settings</span></button>
         </div>
+        <div class="nav-group rail-accounts">
+          <h2 class="micro rail-heading" data-i18n="station.accounts">Accounts</h2>
+          <button class="nav-tab account-tab" type="button" data-view="main" data-slot-tab="main"><img src="assets/main.png" alt=""><span class="nav-label" data-slot-label="main">Main</span><span class="status-dot" data-nav-dot="main" aria-hidden="true"></span></button>
+          <button class="nav-tab account-tab" type="button" data-view="farm-1" data-slot-tab="farm-1"><img src="assets/farm-1.png" alt=""><span class="nav-label" data-slot-label="farm-1">Farm 1</span><span class="status-dot" data-nav-dot="farm-1" aria-hidden="true"></span></button>
+          <button class="nav-tab account-tab" type="button" data-view="farm-2" data-slot-tab="farm-2"><img src="assets/farm-2.png" alt=""><span class="nav-label" data-slot-label="farm-2">Farm 2</span><span class="status-dot" data-nav-dot="farm-2" aria-hidden="true"></span></button>
+          <button class="nav-tab account-tab" type="button" data-view="farm-3" data-slot-tab="farm-3"><img src="assets/farm-3.png" alt=""><span class="nav-label" data-slot-label="farm-3">Farm 3</span><span class="status-dot" data-nav-dot="farm-3" aria-hidden="true"></span></button>
+        </div>
+      </nav>
+      <div class="rail-footer">
+        <button class="nav-tab" id="open-about" type="button" data-i18n-attr="title:station.about"><span data-glyph="info" aria-hidden="true"></span><span data-i18n="station.about">About the client</span></button>
+        <div class="client-build"><span class="build-pixel" aria-hidden="true"></span><span id="client-edition">Field Station</span><span id="client-version"></span></div>
+      </div>
+    </aside>
 
-        <button class="scout-radar-btn" id="toggle-scout-drawer" type="button" aria-expanded="false" aria-controls="scout-drawer" data-i18n-attr="title:topbar.scoutTooltip">
-          <svg class="scout-radar-icon" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-            <circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.5" opacity="0.85"></circle>
-            <circle cx="9" cy="9" r="2.2" fill="currentColor"></circle>
-            <path d="M9 1.2v2.4M9 14.4v2.4M1.2 9h2.4M14.4 9h2.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
-          </svg>
-          <span>Route Scout</span>
-        </button>
-
-        <select class="topbar-select" id="language" aria-label="Language" data-i18n-attr="aria-label:language.label"></select>
-        <button class="compact-btn secondary" id="open-about" type="button" data-i18n="topbar.about">About</button>
+    <header class="topbar">
+      <div class="breadcrumb"><span data-glyph="terminal" aria-hidden="true"></span><span data-i18n="station.workspace">Workspace</span><span class="crumb-divider" aria-hidden="true">/</span><strong id="view-name">Dashboard</strong></div>
+      <div class="topbar-controls">
+        <div class="quick-actions" id="slot-quick-actions" hidden>
+          <button class="icon-btn" id="quick-reload" type="button" data-i18n-attr="aria-label:topbar.reload;title:topbar.reload"><span data-glyph="reload" aria-hidden="true"></span></button>
+          <button class="icon-btn" id="quick-mute" type="button" data-i18n-attr="aria-label:topbar.mute;title:topbar.mute"><span id="quick-mute-icon" aria-hidden="true"></span></button>
+          <button id="quick-hibernate" type="button" data-i18n="topbar.hibernate">Hibernate</button>
+        </div>
+        <label class="language-picker"><span data-glyph="globe" aria-hidden="true"></span><select id="language" aria-label="Language" data-i18n-attr="aria-label:language.label"></select><span data-glyph="chevron" aria-hidden="true"></span></label>
+        <button class="scout-toggle" id="toggle-scout-drawer" type="button" aria-expanded="false" aria-controls="scout-drawer" data-i18n-attr="title:topbar.scoutTooltip"><span data-glyph="scout" aria-hidden="true"></span><span data-i18n="scout.title">Route Scout</span></button>
       </div>
     </header>
 
@@ -116,228 +56,188 @@
       <main class="stage-column" id="stage-column">
         <section class="scroll-panel" id="dashboard-panel" aria-labelledby="dashboard-heading">
           <div class="panel-inner">
-            <div class="game-panel hero-banner">
+            <div class="hero">
               <div class="hero-copy">
-                <p class="eyebrow" data-i18n="dashboard.eyebrow">MULTI-ACCOUNT DESKTOP CLIENT</p>
-                <h1 id="dashboard-heading" data-i18n="dashboard.title">Four isolated sessions, one native window</h1>
-                <p data-i18n="dashboard.lead">Each slot runs in its own isolated storage partition. Hibernate idle farm tabs anytime to free RAM while keeping logins intact.</p>
-              </div>
-              <div class="hero-actions">
-                <button class="primary-btn" id="start-all-btn" type="button" data-i18n="dashboard.startAll">Start all 4</button>
-                <button class="secondary" id="hibernate-farms-btn" type="button" data-i18n="dashboard.hibernateFarms">Hibernate Farms (Save RAM)</button>
+                <div class="hero-kicker micro"><span data-glyph="compass" aria-hidden="true"></span><span data-i18n="station.overview">Trainer dashboard</span></div>
+                <h1 id="dashboard-heading"><img src="assets/field-station.png" alt="Field Station"></h1>
+                <p data-i18n="dashboard.lead">Manage your account sessions and track your farm.</p>
+                <div class="hero-actions">
+                  <button class="primary-btn" id="start-all-btn" type="button"><span data-glyph="play" aria-hidden="true"></span><span data-i18n="dashboard.startAll">Start all sessions</span></button>
+                  <button class="hero-secondary" id="hibernate-farms-btn" type="button"><span data-glyph="moon" aria-hidden="true"></span><span data-i18n="dashboard.hibernateFarms">Hibernate farms</span></button>
+                </div>
               </div>
             </div>
 
             <div class="summary-grid">
-              <article class="game-panel summary-card">
-                <span class="summary-label" data-i18n="dashboard.summaryActive">ACTIVE SESSIONS</span>
-                <strong id="summary-active-sessions">0 / 4</strong>
-                <small id="summary-active-sub">—</small>
+              <article class="summary-card active">
+                <span class="stat-icon" data-glyph="sessions" aria-hidden="true"></span>
+                <div><h2 class="micro" data-i18n="dashboard.summaryActive"></h2><strong id="summary-active-sessions">0 / 4</strong><small id="summary-active-sub"></small></div>
               </article>
-              <article class="game-panel summary-card">
-                <span class="summary-label" data-i18n="dashboard.summaryRam">TOTAL CLIENT RAM</span>
-                <strong id="summary-total-ram">— MB</strong>
-                <small id="summary-ram-sub">—</small>
+              <article class="summary-card ram">
+                <span class="stat-icon" data-glyph="memory" aria-hidden="true"></span>
+                <div><h2 class="micro" data-i18n="dashboard.summaryRam"></h2><strong id="summary-total-ram">—</strong><small id="summary-ram-sub"></small></div>
               </article>
-              <article class="game-panel summary-card">
-                <span class="summary-label" data-i18n="dashboard.summaryPerf">PERFORMANCE MODE</span>
-                <strong id="summary-perf-mode">Low-RAM</strong>
-                <small id="summary-perf-sub">—</small>
+              <article class="summary-card performance">
+                <span class="stat-icon" data-glyph="leaf" aria-hidden="true"></span>
+                <div><h2 class="micro" data-i18n="dashboard.summaryPerf"></h2><strong id="summary-perf-mode">—</strong><small id="summary-perf-sub"></small></div>
               </article>
             </div>
-
-            <section class="game-panel accounts-section" aria-labelledby="dashboard-accounts-heading">
-              <div class="section-heading">
-                <div class="heading-title">
-                  <img class="section-icon" src="../../web/assets/pokeidle/menu-mapa.png" alt="">
-                  <div>
-                    <p class="eyebrow" data-i18n="dashboard.accountsEyebrow">ISOLATED PARTITIONS</p>
-                    <h2 id="dashboard-accounts-heading" data-i18n="dashboard.accountsTitle">Account Slots</h2>
-                  </div>
-                </div>
-                <button class="secondary" type="button" data-view="grid" data-i18n="dashboard.openGrid">Open 2x2 Grid</button>
+            <section class="accounts-section" aria-labelledby="dashboard-accounts-heading">
+              <div class="roster-heading">
+                <div><h2 id="dashboard-accounts-heading" data-i18n="dashboard.accountsTitle">Account roster</h2><p data-i18n="station.rosterHint">Each account has its own saved login and session controls.</p></div>
+                <button class="grid-link" type="button" data-view="grid"><span data-glyph="grid" aria-hidden="true"></span><span data-i18n="dashboard.openGrid">Open grid view</span></button>
               </div>
               <div class="account-grid" id="dashboard-accounts"></div>
             </section>
           </div>
         </section>
 
+        <section class="scroll-panel" id="automation-panel" aria-labelledby="automation-heading" hidden>
+          <div class="panel-inner">
+            <div class="page-heading">
+              <div><h1 id="automation-heading" data-i18n="automation.title">Automation</h1><p data-i18n="station.automationLead">Choose which actions this account runs while active.</p></div>
+              <label class="field-label account-picker"><span data-i18n="automation.accountLabel">Configure account</span><select id="automation-account"></select></label>
+            </div>
+            <div class="automation-options">
+                <section class="automation-group">
+                  <h2><span data-glyph="automation" aria-hidden="true"></span><span data-i18n="automation.groupGameplay"></span></h2>
+                  <label class="automation-option">
+                    <span class="option-copy"><strong><span data-i18n="automation.autoCapture"></span></strong><small data-i18n="automation.autoCaptureHint"></small></span>
+                    <input type="checkbox" class="switch" data-automation-option="autoCapture">
+                  </label>
+                  <label class="automation-option">
+                    <span class="option-copy"><strong><span data-i18n="automation.autoHeal"></span></strong><small data-i18n="automation.autoHealHint"></small></span>
+                    <input type="checkbox" class="switch" data-automation-option="autoHeal">
+                  </label>
+                  <label class="automation-option">
+                    <span class="option-copy"><strong><span data-i18n="automation.autoSwitchXp"></span></strong><small data-i18n="automation.autoSwitchXpHint"></small></span>
+                    <input type="checkbox" class="switch" data-automation-option="autoSwitchXp">
+                  </label>
+                </section>
+                <section class="automation-group">
+                  <h2><span data-glyph="pack" aria-hidden="true"></span><span data-i18n="automation.groupSupplies"></span></h2>
+                  <label class="automation-option">
+                    <span class="option-copy"><strong><span data-i18n="automation.refillPotions"></span></strong><small data-i18n="automation.refillPotionsHint"></small></span>
+                    <input type="checkbox" class="switch" data-automation-option="refillPotions">
+                  </label>
+                  <label class="automation-option">
+                    <span class="option-copy"><strong><span data-i18n="automation.refillPokeballs"></span></strong><small data-i18n="automation.refillPokeballsHint"></small></span>
+                    <input type="checkbox" class="switch" data-automation-option="refillPokeballs">
+                  </label>
+                  <label class="automation-option">
+                    <span class="option-copy"><strong><span data-i18n="automation.refillRevives"></span></strong><small data-i18n="automation.refillRevivesHint"></small></span>
+                    <input type="checkbox" class="switch" data-automation-option="refillRevives">
+                  </label>
+                </section>
+                <section class="automation-group">
+                  <h2><span data-glyph="reward" aria-hidden="true"></span><span data-i18n="automation.groupRewards"></span></h2>
+                  <label class="automation-option">
+                    <span class="option-copy"><strong><span data-i18n="automation.autoRedeemPass"></span></strong><small data-i18n="automation.autoRedeemPassHint"></small></span>
+                    <input type="checkbox" class="switch" data-automation-option="autoRedeemPass">
+                  </label>
+                  <label class="automation-option">
+                    <span class="option-copy"><strong><span data-i18n="automation.autoVote"></span> <em class="coming-soon" data-i18n="automation.comingSoon"></em></strong><small data-i18n="automation.autoVoteHint"></small></span>
+                    <input type="checkbox" class="switch" data-automation-option="autoVote" data-coming-soon disabled>
+                  </label>
+                </section>
+                <section class="automation-group">
+                  <h2><span data-glyph="broadcast" aria-hidden="true"></span><span data-i18n="automation.groupStreams"></span></h2>
+                  <label class="automation-option">
+                    <span class="option-copy"><strong><span data-i18n="automation.streamTwitch"></span> <em class="coming-soon" data-i18n="automation.comingSoon"></em></strong><small data-i18n="automation.streamTwitchHint"></small></span>
+                    <input type="checkbox" class="switch" data-automation-option="streamTwitch" data-coming-soon disabled>
+                  </label>
+                  <label class="automation-option">
+                    <span class="option-copy"><strong><span data-i18n="automation.streamKick"></span> <em class="coming-soon" data-i18n="automation.comingSoon"></em></strong><small data-i18n="automation.streamKickHint"></small></span>
+                    <input type="checkbox" class="switch" data-automation-option="streamKick" data-coming-soon disabled>
+                  </label>
+                </section>
+            </div>
+          </div>
+        </section>
+
         <section class="scroll-panel" id="settings-panel" aria-labelledby="settings-heading" hidden>
           <div class="panel-inner">
-            <form class="game-panel settings-card" id="settings-form">
-              <div class="section-heading">
-                <div class="heading-title">
-                  <img class="section-icon" src="../../web/assets/pokeidle/menu-pokedex.png" alt="">
-                  <div>
-                    <p class="eyebrow" data-i18n="settings.eyebrow">CLIENT CONFIGURATION</p>
-                    <h1 id="settings-heading" data-i18n="settings.title">Client &amp; Performance Settings</h1>
+            <form id="settings-form">
+              <div class="page-heading">
+                <div><h1 id="settings-heading" data-i18n="nav.settings">Settings</h1><p data-i18n="station.settingsLead">Manage your accounts, storage and client performance.</p></div>
+                <button class="primary-btn" id="save-settings" type="submit" data-i18n="settings.save">Save settings</button>
+              </div>
+              <div class="settings-layout">
+                <section class="settings-block"><h2><span data-glyph="globe" aria-hidden="true"></span><span data-i18n="settings.urlLabel">Game URL</span></h2>
+                  <label class="field-label"><span class="sr-only" data-i18n="settings.urlLabel">Game URL</span><input id="game-url" type="url" required autocomplete="url" spellcheck="false"></label>
+                  <p class="field-hint" data-i18n="settings.urlHint"></p>
+                </section>
+                <section class="settings-block"><h2><span data-glyph="sessions" aria-hidden="true"></span><span data-i18n="settings.namesHeading">Account display names</span></h2><div class="names-grid" id="settings-account-names"></div></section>
+                <section class="settings-block"><h2><span data-glyph="memory" aria-hidden="true"></span><span data-i18n="settings.perfHeading">Memory and frame rate</span></h2>
+                  <div class="checks-stack">
+                    <label class="check-row"><span data-i18n="settings.autoStartAll"></span><input class="switch" id="auto-start-all" type="checkbox"></label>
+                    <label class="check-row"><span data-i18n="settings.lowRamMode"></span><input class="switch" id="low-ram-mode" type="checkbox"></label>
+                    <label class="check-row"><span data-i18n="settings.muteFarmsByDefault"></span><input class="switch" id="mute-farms-default" type="checkbox"></label>
                   </div>
-                </div>
-                <div class="heading-actions">
-                  <button class="secondary" id="open-data-folder" type="button" data-i18n="settings.openData">Open data folder</button>
-                  <button class="secondary" id="reset-settings" type="button" data-i18n="settings.reset">Reset settings</button>
-                  <button class="primary-btn" id="save-settings" type="submit" data-i18n="settings.save">Save settings</button>
-                </div>
+                  <label class="field-label fps-field"><span data-i18n="settings.farmFpsCap"></span><select id="farm-fps-cap"><option value="10">10 FPS</option><option value="15">15 FPS</option><option value="24">24 FPS</option><option value="30">30 FPS</option><option value="60">60 FPS</option></select></label>
+                </section>
+                <section class="settings-block"><h2><span data-glyph="folder" aria-hidden="true"></span><span data-i18n="settings.partitionsHeading">Storage partitions</span></h2>
+                  <p class="field-hint" data-i18n="settings.partitionsHint"></p><div class="partitions-grid" id="settings-partitions"></div>
+                </section>
               </div>
-
-              <div class="settings-block">
-                <label class="field-label">
-                  <span data-i18n="settings.urlLabel">Official Game URL</span>
-                  <input id="game-url" type="url" required placeholder="https://pokeidle.io/app" autocomplete="url" spellcheck="false">
-                </label>
-                <p class="field-hint" data-i18n="settings.urlHint">Changing the URL reloads any currently active game tabs.</p>
-              </div>
-
-              <div class="settings-block">
-                <h2 class="sub-heading" data-i18n="settings.namesHeading">Account Display Names</h2>
-                <div class="names-grid" id="settings-account-names"></div>
-              </div>
-
-              <div class="settings-block">
-                <h2 class="sub-heading" data-i18n="settings.perfHeading">Memory &amp; Frame Rate</h2>
-                <div class="checks-stack">
-                  <label class="check-row">
-                    <input id="auto-start-all" type="checkbox">
-                    <span data-i18n="settings.autoStartAll">Auto-start all 4 sessions on client launch</span>
-                  </label>
-                  <label class="check-row">
-                    <input id="low-ram-mode" type="checkbox">
-                    <span data-i18n="settings.lowRamMode">Low-RAM saver: throttle hidden tabs &amp; cap Farm slots FPS in 2x2 grid</span>
-                  </label>
-                  <label class="check-row">
-                    <input id="mute-farms-default" type="checkbox">
-                    <span data-i18n="settings.muteFarmsByDefault">Mute Farm 1–3 audio by default</span>
-                  </label>
-                </div>
-                <div class="fps-row">
-                  <label class="field-label fps-field">
-                    <span data-i18n="settings.farmFpsCap">Farm slots FPS cap in 2x2 grid</span>
-                    <select id="farm-fps-cap">
-                      <option value="10">10 FPS</option>
-                      <option value="15">15 FPS</option>
-                      <option value="24">24 FPS</option>
-                      <option value="30">30 FPS</option>
-                      <option value="60">60 FPS</option>
-                    </select>
-                  </label>
-                </div>
-              </div>
-
-              <div class="settings-block">
-                <h2 class="sub-heading" data-i18n="settings.partitionsHeading">Isolated Storage Partitions</h2>
-                <p class="field-hint" data-i18n="settings.partitionsHint">Each slot stores cookies and localStorage in its own Chromium partition folder. Resetting settings or clearing HTTP cache never deletes your saved logins.</p>
-                <div class="partitions-grid" id="settings-partitions"></div>
-              </div>
+              <div class="settings-footer"><button id="open-data-folder" type="button"><span data-glyph="folder" aria-hidden="true"></span><span data-i18n="settings.openData">Open data folder</span></button><button id="reset-settings" type="button" data-i18n="settings.reset">Reset settings</button></div>
             </form>
           </div>
         </section>
 
-        <section class="stage-view" id="stage-view" hidden>
+        <section class="stage-view" id="stage-view" hidden aria-labelledby="view-name">
           <div class="grid-subbar" id="grid-subbar" hidden></div>
           <div class="viewport-stage" id="viewport-stage"></div>
         </section>
       </main>
 
-      <aside class="scout-drawer" id="scout-drawer" aria-label="Route Scout" hidden>
+      <aside class="scout-drawer" id="scout-drawer" aria-labelledby="scout-title" hidden>
         <div class="scout-header">
           <div class="scout-header-top">
-            <span class="scout-badge" aria-hidden="true">
-              <svg class="scout-radar-icon" viewBox="0 0 18 18" fill="none">
-                <circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.6"></circle>
-                <circle cx="9" cy="9" r="2.2" fill="currentColor"></circle>
-                <path d="M9 1.3v2.3M9 14.4v2.3M1.3 9h2.3M14.4 9h2.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
-              </svg>
-              <span>ROUTE SCOUT</span>
-            </span>
-            <h2 class="scout-title" data-i18n="scout.title">Route Scout</h2>
+            <h2 id="scout-title"><span data-glyph="scout" aria-hidden="true"></span><span data-i18n="scout.title">Route Scout</span></h2>
             <div class="scout-header-btns">
-              <button class="drawer-icon-btn" id="scout-pin-slot" type="button" aria-pressed="false" data-i18n-attr="title:scout.pinSlot;aria-label:scout.pinSlot">
-                <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <path d="M9.8 2.2l4 4-1.4 1.4-.9-.3-2.4 2.4.4 2.1-1.3 1.3-2.5-2.5L2.6 13.7l-.3-.3 3.1-3.1-2.5-2.5 1.3-1.3 2.1.4 2.4-2.4-.3-.9 1.4-1.4z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"></path>
-                </svg>
-              </button>
-              <button class="drawer-icon-btn" id="scout-refresh" type="button" data-i18n-attr="title:scout.refresh;aria-label:scout.refresh">
-                <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <path d="M13.2 7.5a5.2 5.2 0 1 0-1.3 3.9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
-                  <path d="M13.4 3.4v4.1H9.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
-                </svg>
-              </button>
-              <button class="drawer-icon-btn" id="scout-expand" type="button" aria-pressed="false" data-i18n-attr="title:scout.expand;aria-label:scout.expand">
-                <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <path d="M5.2 4.5L1.8 8l3.4 3.5M10.8 4.5L14.2 8l-3.4 3.5M2.2 8h11.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
-                </svg>
-              </button>
-              <button class="drawer-icon-btn close" id="scout-close" type="button" data-i18n-attr="title:scout.close;aria-label:scout.close">
-                <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
-                </svg>
-              </button>
+              <button type="button" class="icon-btn" id="scout-pin-slot" aria-pressed="false" data-i18n-attr="aria-label:scout.pinSlot;title:scout.pinSlot"><span data-glyph="pin" aria-hidden="true"></span></button>
+              <button type="button" class="icon-btn" id="scout-refresh" data-i18n-attr="aria-label:scout.refresh;title:scout.refresh"><span data-glyph="reload" aria-hidden="true"></span></button>
+              <button type="button" class="icon-btn" id="scout-expand" aria-pressed="false" data-i18n-attr="aria-label:scout.expand;title:scout.expand"><span data-glyph="expand" aria-hidden="true"></span></button>
+              <button type="button" class="icon-btn" id="scout-close" data-i18n-attr="aria-label:scout.close;title:scout.close"><span data-glyph="close" aria-hidden="true"></span></button>
             </div>
           </div>
-          <div class="scout-slot-tabs" id="scout-slot-tabs" role="tablist"></div>
+          <div class="scout-slot-tabs" id="scout-slot-tabs" role="group" data-i18n-attr="aria-label:station.accounts"></div>
         </div>
-
         <div class="scout-pokemon-section" id="scout-pokemon-section">
-          <div class="scout-pokemon-picker">
-            <select id="scout-pokemon-select" aria-label="Pokémon" data-i18n-attr="aria-label:scout.pokemonLabel"></select>
-          </div>
+          <label class="field-label"><span data-i18n="scout.pokemonLabel">Pokémon</span><select id="scout-pokemon-select"></select></label>
           <div class="scout-stats-strip" id="scout-stats-strip" hidden></div>
           <div class="scout-badges-strip" id="scout-badges-strip" hidden></div>
         </div>
-
         <div class="scout-controls">
-          <div class="scout-mode-tabs" id="scout-mode-tabs" role="tablist">
-            <button class="mode-tab active" type="button" data-scout-mode="xp" data-i18n="scout.modeXp">XP/h</button>
-            <button class="mode-tab" type="button" data-scout-mode="gold" data-i18n="scout.modeGold">Gold/h</button>
-            <button class="mode-tab" type="button" data-scout-mode="shiny" data-i18n="scout.modeShiny">Shiny/h</button>
-            <button class="mode-tab" type="button" data-scout-mode="shards" id="scout-mode-shards" data-i18n="scout.modeShards">Shards</button>
-            <button class="mode-tab bounty-tab" type="button" data-scout-mode="bounties" data-i18n="scout.modeBounties">Bounties</button>
+          <div class="scout-mode-tabs" id="scout-mode-tabs" role="group" data-i18n-attr="aria-label:scout.title">
+            <button class="mode-tab" type="button" data-scout-mode="xp" data-i18n="scout.modeXp"></button>
+            <button class="mode-tab" type="button" data-scout-mode="gold" data-i18n="scout.modeGold"></button>
+            <button class="mode-tab" type="button" data-scout-mode="shiny" data-i18n="scout.modeShiny"></button>
+            <button class="mode-tab" type="button" data-scout-mode="shards" id="scout-mode-shards" data-i18n="scout.modeShards"></button>
+            <button class="mode-tab" type="button" data-scout-mode="bounties" data-i18n="scout.modeBounties"></button>
           </div>
-
           <div class="scout-filters-row" id="scout-filters-row">
-            <label class="scout-check">
-              <input id="scout-accessible-only" type="checkbox" checked>
-              <span data-i18n="scout.accessibleOnly">Accessible routes only</span>
-            </label>
-            <div class="scout-region-pills" id="scout-region-pills" role="group"></div>
+            <label class="scout-check"><input id="scout-accessible-only" type="checkbox" checked><span data-i18n="scout.accessibleOnly"></span></label>
+            <div class="scout-region-pills" id="scout-region-pills" role="group" data-i18n-attr="aria-label:scout.regionAll"></div>
           </div>
         </div>
-
         <div class="scout-results-body" id="scout-results-body"></div>
       </aside>
     </div>
   </div>
 
   <dialog id="about-dialog" aria-labelledby="about-title">
-    <div class="dialog-heading">
-      <div>
-        <p class="eyebrow" data-i18n="about.eyebrow">DESKTOP CLIENT HELP</p>
-        <h2 id="about-title" data-i18n="about.title">About PokeIdle Client</h2>
-      </div>
-      <button class="compact-btn secondary" id="close-about" type="button" data-i18n="about.close">Close</button>
-    </div>
-    <p><strong data-i18n="about.versionLabel">Version</strong>: <span id="about-version">—</span></p>
-    <p><strong data-i18n="about.dataLocation">Local data &amp; partitions folder</strong></p>
-    <code class="dialog-code" id="about-data-directory">—</code>
-    <p data-i18n="about.isolation">Each account slot runs inside an isolated Chromium storage partition (persist:pokeidle-main, farm-1..3). Hibernating a slot frees its renderer RAM immediately without logging you out.</p>
-    <p class="safety-note" data-i18n="about.scoutNote">Route Scout reads live game state passively from each active tab to estimate combat and route rewards locally — it never sends commands or automates gameplay.</p>
+    <div class="dialog-heading"><img src="assets/station.png" width="44" height="44" alt=""><h2 id="about-title" data-i18n="about.title">About Field Station</h2></div>
+    <p class="about-version">Field Station · <span data-i18n="about.versionLabel">Version</span> <span id="about-version">—</span></p>
+    <p><strong data-i18n="about.dataLocation"></strong></p><code id="about-data-directory"></code>
+    <p data-i18n="about.isolation"></p><p data-i18n="about.scoutNote"></p>
+    <div class="dialog-actions"><button class="primary-btn" id="close-about" type="button" data-i18n="about.close">Close</button></div>
   </dialog>
-
   <dialog id="reset-confirm-dialog" aria-labelledby="reset-confirm-title">
-    <div class="dialog-heading">
-      <div>
-        <p class="eyebrow" data-i18n="settings.eyebrow">CLIENT CONFIGURATION</p>
-        <h2 id="reset-confirm-title" data-i18n="settings.resetConfirmTitle">Reset client settings?</h2>
-      </div>
-    </div>
-    <p data-i18n="settings.resetConfirmBody">Restore the default game URL, display names, and performance options? Your isolated login partitions will never be deleted.</p>
-    <div class="dialog-actions">
-      <button class="secondary" id="cancel-reset-btn" type="button" data-i18n="settings.cancelBtn">Cancel</button>
-      <button class="primary-btn" id="confirm-reset-btn" type="button" data-i18n="settings.resetConfirmBtn">Reset settings</button>
-    </div>
+    <h2 id="reset-confirm-title" data-i18n="settings.resetConfirmTitle">Reset client settings?</h2><p data-i18n="settings.resetConfirmBody"></p>
+    <div class="dialog-actions"><button id="cancel-reset-btn" type="button" data-i18n="settings.cancelBtn">Cancel</button><button class="primary-btn" id="confirm-reset-btn" type="button" data-i18n="settings.resetConfirmBtn">Reset settings</button></div>
   </dialog>
-
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="app.js"></script>
 </body>
 </html>

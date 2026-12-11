@@ -8,7 +8,13 @@ const {
   evaluateBountyBoard,
   evaluateRoutes,
   resolveCycleDateKey,
+  resolveZoneLayoutTiming,
 } = require('../electron/scout');
+const {
+  createPokemonSpriteFrame,
+  resolvePokemonSpriteAssetUrl,
+} = require('../electron/scout/sprite-metadata');
+const huntTimingData = require('../electron/scout/hunt-timing-data.json');
 
 function createRouteFixture() {
   const speciesCatalog = new Map([
@@ -98,6 +104,107 @@ test('Route Scout ranks accessible zones and returns combat and reward metrics',
   assert.ok(report.routes[0].clearsPerHour > 0);
 });
 
+test('Route Scout uses /hunt map pace and capture-tier data', () => {
+  const timing = resolveZoneLayoutTiming({ slug: 'caterpie' }, huntTimingData);
+  assert.equal(timing.layoutName, 'heracross');
+  assert.equal(timing.cadenceOrigin, 'hunt-map-data');
+  assert.equal(timing.seconds, 3.422);
+  assert.equal(timing.aoeSeconds, 3.12);
+  assert.equal(timing.waveCount, 16);
+
+  const changedRouteTiming = resolveZoneLayoutTiming({ slug: 'bellsprout' }, huntTimingData);
+  assert.equal(changedRouteTiming.cadenceOrigin, 'route-type-range');
+  assert.equal(changedRouteTiming.seconds, huntTimingData.rangesByType.GRASS.mediana);
+
+  const observedTiming = resolveZoneLayoutTiming(
+    { slug: 'bellsprout' },
+    huntTimingData,
+    () => ({ layout: 'aipom', recordedAt: Date.parse('2026-12-01T00:00:00-03:00') }),
+  );
+  assert.equal(observedTiming.layoutName, 'aipom');
+  assert.equal(observedTiming.cadenceOrigin, 'observed-map');
+
+  const { context, partner } = createRouteFixture();
+  context.zones[0].slug = 'caterpie';
+  const report = evaluateRoutes(partner, context);
+  assert.equal(report.routes[0].slug, 'caterpie');
+  assert.equal(report.routes[0].captureBracket, 20);
+  assert.equal(report.routes[0].hasExplicitBracket, true);
+});
+
+test('Route Scout resolves official Pokemon sprite frames safely', () => {
+  const outfits = { 10: { manifest: '/assets-packs/outfits/10.json' } };
+  const manifest = {
+    categories: {
+      outfits: { pages: [{ image: '/assets-packs/outfits/page.png' }] },
+    },
+    assets: {
+      '10/1_1_1_1.png': { frames: [{ x: 1, y: 2, w: 32, h: 32 }] },
+      '10/1_1_1_3.png': { frames: [{ x: 5, y: 6, w: 32, h: 32 }] },
+      '10/2_1_1_3.png': { frames: [{ x: 40, y: 6, w: 32, h: 32 }] },
+    },
+  };
+
+  assert.deepEqual(createPokemonSpriteFrame(outfits, manifest, 10), {
+    imageUrl: 'https://pokeidle.io/assets/asset-packs/outfits/page.png',
+    x: 5,
+    y: 6,
+    width: 32,
+    height: 32,
+    frameScale: 1,
+    canvasWidth: 64,
+    canvasHeight: 64,
+    canvasX: 16,
+    canvasY: 30,
+  });
+  assert.deepEqual(createPokemonSpriteFrame(
+    { 11: { manifest: '/assets-packs/outfits/11.json' } },
+    {
+      categories: manifest.categories,
+      assets: {
+        '11/1_1_1_3.png': { frames: [{ x: 50, y: 10, w: 64, h: 64 }] },
+      },
+    },
+    11,
+  ), {
+    imageUrl: 'https://pokeidle.io/assets/asset-packs/outfits/page.png',
+    x: 50,
+    y: 10,
+    width: 64,
+    height: 64,
+    frameScale: 1,
+    canvasWidth: 64,
+    canvasHeight: 64,
+    canvasX: 0,
+    canvasY: -2,
+  });
+  assert.deepEqual(createPokemonSpriteFrame(
+    { 12: { manifest: '/assets-packs/outfits/12.json' } },
+    {
+      categories: manifest.categories,
+      assets: {
+        '12/1_1_1_3.png': { frames: [{ x: 10, y: 15, w: 96, h: 96 }] },
+      },
+    },
+    12,
+  ), {
+    imageUrl: 'https://pokeidle.io/assets/asset-packs/outfits/page.png',
+    x: 10,
+    y: 15,
+    width: 96,
+    height: 96,
+    frameScale: 2 / 3,
+    canvasWidth: 64,
+    canvasHeight: 64,
+    canvasX: 0,
+    canvasY: -2,
+  });
+  assert.throws(
+    () => resolvePokemonSpriteAssetUrl('https://example.com/asset.png'),
+    /outside the official asset pack/,
+  );
+});
+
 test('Bounty Board evaluates candidate targets against the standard route benchmark', () => {
   const { context, partner, timestamp } = createRouteFixture();
   const board = evaluateBountyBoard(partner, context, { timestamp });
@@ -109,6 +216,51 @@ test('Bounty Board evaluates candidate targets against the standard route benchm
   assert.equal(board.slots[0].candidates[0].isSelected, true);
   assert.ok(board.slots[0].candidates[0].score > 0);
   assert.equal(board.slots[1].isLocked, true);
+});
+
+test('Bounty Board reuses the baseline for candidates with zero spawn weight', () => {
+  const evaluateCandidateIds = (candidateIds) => {
+    const { context, partner, timestamp } = createRouteFixture();
+    context.zones[0].spawns.push({ pokeId: 6, weight: 0 });
+    context.player.automation.bounties.slots[0].candidateIds = candidateIds;
+
+    let rewardCalls = 0;
+    context.customRewards = {
+      xpPerDefeat: () => {
+        rewardCalls += 1;
+        return 100;
+      },
+      coinsPerDefeat: () => 100,
+    };
+
+    const slot = evaluateBountyBoard(partner, context, { timestamp }).slots[0];
+    return { slot, rewardCalls };
+  };
+
+  const singleCandidate = evaluateCandidateIds([3]);
+  const sharedZoneCandidates = evaluateCandidateIds([3, 6]);
+
+  assert.equal(sharedZoneCandidates.rewardCalls, singleCandidate.rewardCalls);
+  assert.equal(sharedZoneCandidates.slot.candidates[0].score, singleCandidate.slot.candidates[0].score);
+  assert.equal(sharedZoneCandidates.slot.candidates.find(candidate => candidate.pokeId === 6).score,
+    evaluateCandidateIds([6]).slot.benchmarkScore);
+});
+
+test('Bounty Board scores each candidate in a shared zone as the sole selection for its slot', () => {
+  const { context, partner, timestamp } = createRouteFixture();
+  context.zones[0].spawns.push({ pokeId: 6, weight: 4 });
+  const roll = context.player.automation.bounties.slots[0];
+  roll.category = 'spawn';
+  roll.candidateIds = [3, 6];
+  const run = () => evaluateBountyBoard(partner, context, { timestamp }).slots[0];
+  const board = run();
+  for (const candidate of board.candidates) {
+    roll.candidateIds = [candidate.pokeId];
+    const independent = run().candidates[0];
+    assert.deepEqual(candidate.route, independent.route);
+    assert.equal(candidate.score, independent.score);
+    assert.deepEqual(candidate.requiredStarsByCategory, independent.requiredStarsByCategory);
+  }
 });
 
 test('field telemetry restores sanitized zone layouts, waves, and measured pace', () => {
@@ -126,4 +278,15 @@ test('field telemetry restores sanitized zone layouts, waves, and measured pace'
   assert.equal(telemetry.getZoneWaveCount('viridian_grove').count, 5);
   assert.equal(telemetry.getObservedClearsPerHour('viridian_grove', 'charizard-1'), 10);
   assert.equal(telemetry.toJSON().zones.viridian_grove.wave.extraSpawns, 1);
+});
+
+test('telemetry serializes and restores partner IDs that coincide with object method names', () => {
+  const tracker = createFieldTelemetry();
+  tracker.setActivePartner('toString', 0, 0);
+  tracker.enterZone({ slug: 'grove', mobs: [{ s: 1 }] }, 0);
+  tracker.recordFieldTick({ mobs: [{ s: 1, x: true }] }, 0, 1000);
+  tracker.finalizeVisit(0, 600000);
+  const saved = tracker.toJSON();
+  assert.deepEqual(saved.zones.grove.pace.toString, { clears: 1, seconds: 600 });
+  assert.equal(createFieldTelemetry(saved).getObservedClearsPerHour('grove', 'toString'), 6);
 });

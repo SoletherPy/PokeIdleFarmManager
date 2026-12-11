@@ -1,8 +1,67 @@
 # Changelog
 
-All notable changes to PokeIdle Farm Manager are documented in this file.
+All notable changes to PokeIdle Field Station are documented in this file.
 
 ## [Unreleased]
+
+### Changed
+
+- PokeIdle Farm Manager is now PokeIdle Field Station. The desktop dashboard, account views, Route Scout, automation controls and settings use the new interface with original pixel art. The window and installers use the station badge.
+- Existing installations use the same account partitions, configuration folder and saved interface preferences.
+
+### Fixed
+
+- `launch_client.sh` had Windows (CRLF) line endings, so it failed immediately on Linux and macOS (`env: 'sh\r'` / `set: invalid option`). It now uses LF, enforced by a new `.gitattributes`.
+- Linux AppImage and macOS artifact names contained spaces (`${productName}`); GitHub renames such assets, so `latest-linux.yml` pointed to a file that did not exist and AppImage auto-updates could not download. Release artifacts use space-free names matching their update metadata.
+- A crashed or failed account view stayed attached as a blank native view that covered its own "Reload" placeholder; it is now detached so the placeholder and its button are visible.
+- A renderer crash kept the previous game state (player, zone, pending automation) as if the account were still connected; the session is now reset like a reload.
+- Events still arriving from a closed view (after Hibernate or a game-URL change) could change the state of the view that replaced it.
+- Closing the main window (macOS keeps the app running) left destroyed views and running automation timers behind; slots are now fully hibernated, so re-opening the window starts cleanly.
+- Dropping a file onto the window navigated the dashboard away from the app; the dashboard can no longer be navigated and external links open in the system browser.
+- A failed settings save (for example an invalid game URL) discarded the edited form; edits are now kept until the save succeeds.
+- Restoring Auto Restock preferences on startup cleared only the first account reporting the wrong game.
+- "Open folder" errors returned by the operating system were silently ignored.
+- The window position could be lost when the app was closed within half a second of moving the window.
+- An unreadable `client-config.json` was silently replaced with defaults; it is now kept as `client-config.json.corrupt-<timestamp>`.
+
+### Added
+
+- Automatic recovery for unattended sessions: a crashed account view reloads after a short delay (up to 3 times in 10 minutes, then waits for a manual restart), and a failed page load (network outage) is retried with a backoff capped at 5 minutes. The placeholder shows when a retry is pending.
+- Main-process log file in `<data folder>/logs/main.log` (rotated at 2 MB, URLs logged without query strings) for bug reports, plus logging of uncaught errors instead of a blocking error dialog.
+- Installed apps re-check for updates every 6 hours, so long-running sessions pick up new releases.
+
+### Security
+
+- Dashboard IPC channels (`client:*`) now only accept the main window as sender; game pages and login popups are refused.
+- Login popups apply the same domain filter as the account view for any further popups they open; `<webview>` attachment is refused.
+- Account sessions deny permissions an idle game never needs (geolocation, camera/microphone, MIDI, HID, serial, USB, screen capture, idle detection, window management).
+- The page bridge secret is generated with `crypto.randomUUID()`.
+
+### Changed
+
+- Auto Vote and the Twitch/Kick stream-farm options have no implementation yet; they are now shown as "Coming soon" and cannot be enabled (previously they could be toggled without any effect).
+
+## [0.2.1] - 2026-12-09
+
+### Fixed
+
+- Auto Restock could never buy the basic Revive (or regular potions): the welcome packet only lists the game's own extra items (`itensNossos`), while the base catalog comes from `/assets/items.json`. The game preload now loads that catalog with the game's own normalisation, and each account merges it with the welcome items (welcome items win by id, as in the game). Session net profit now also prices potion and Revive use.
+- Auto Restock warnings are logged once per condition instead of on every re-plan, and no "missing Revive" warning is raised before the base catalog has loaded.
+- Toggling Auto Restock while short of gold no longer shows "request failed" and now remembers the choice.
+- Session summaries now reprice heal and Revive spends after the item catalog arrives, instead of leaving net profit unavailable for the rest of the session.
+- Main-document reloads, game URL changes, and hibernation now clear stale automation timers and requests; hibernating also ends the session summary.
+- Main-frame load failures remain visibly failed instead of being reported as running after loading stops.
+- Auto Switch XP waits through the game's combat/hunt-switch lock and limits retries when the game does not confirm a requested route.
+- Species catalog IPC is accepted only from an active account view, and wrong-game automation preferences are cleared when restored.
+
+### Performance
+
+- Auto Switch XP no longer re-runs the full Route Scout and Bounty Board on every game state packet. Route-changing inputs (active partner, moves, boosts, bike, bounties, catalog) re-evaluate promptly; routine drift (level/stats, bestiary kill counts) is coalesced to at most once per minute, with a 3-minute forced refresh. Previously each state update could block the main process for over a second with automation enabled.
+- Automation (Auto Switch XP, Auto Heal resume, Auto Restock) skips the Bounty Board, which it never used. Auto Heal reuses its chosen resume route instead of re-scouting every second; Auto Restock and Auto Redeem Pass only re-plan when their inputs change.
+- Route Scout engine is 4-5x faster on a cold run and ~15x faster when warm, with identical results: exact memoisation of the combat simulator, no simulation of locked zones when they are filtered out anyway, a tighter strike loop, and shared Bounty Board modifiers.
+- The Route Scout drawer now computes on a worker thread (idle-terminated, with automatic main-process fallback), requests the Bounty Board only on its tab, and receives a ~60% smaller payload. Unchanged results, tabs, and region pills are no longer re-rendered on every state update.
+- Game packets are forwarded as raw strings and parsed once, over a private MessageChannel instead of window.postMessage; packets from stale or foreign senders are dropped.
+- Dashboard updates are coalesced (and paused while minimized), number formatters are cached, native view bounds/throttling are only updated when they change, uncapped profiles keep the native requestAnimationFrame, and telemetry saves are asynchronous.
 
 ## [0.2.0] - 2026-12-08
 

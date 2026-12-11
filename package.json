@@ -1,45 +1,59 @@
 {
   "name": "pokeidle-farm-manager",
-  "version": "0.2.0",
-  "description": "Embedded multi-account desktop client for PokeIdle with isolated storage partitions and independent Route Scout.",
+  "productName": "PokeIdle Field Station",
+  "version": "0.2.1",
+  "description": "Field Station is a multi-account PokeIdle desktop client with isolated sessions and built-in Route Scout.",
   "author": "SoletherPy",
   "license": "MIT",
   "main": "electron/main.js",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/*.test.js",
     "dist:win": "electron-builder --win nsis --publish never",
     "dist:linux": "electron-builder --linux AppImage --x64 --publish never",
-    "dist:mac": "electron-builder --mac dmg zip --x64 --arm64 --publish never"
+    "dist:mac": "electron-builder --mac dmg zip --x64 --arm64 --publish never",
+    "test:ui": "node field-station/run.cjs --test",
+    "preview": "node field-station/preview.cjs"
   },
   "build": {
     "appId": "io.github.soletherpy.pokeidlefarmmanager",
-    "productName": "PokeIdle Farm Manager",
+    "directories": {
+      "output": "dist"
+    },
     "files": [
       "electron/**/*",
-      "web/assets/pokeidle/**/*",
       "package.json",
       "LICENSE"
     ],
+    "asarUnpack": [
+      "electron/scout/**"
+    ],
     "win": {
       "target": "nsis",
-      "artifactName": "${productName}-${version}-Setup.${ext}"
+      "artifactName": "PokeIdle-Field-Station-${version}-Setup.${ext}",
+      "icon": "field-station/art/icons/station.ico"
     },
     "linux": {
       "target": "AppImage",
-      "artifactName": "${productName}-${version}-${arch}.${ext}",
-      "category": "Utility"
+      "artifactName": "PokeIdle-Field-Station-${version}-${arch}.${ext}",
+      "category": "Utility",
+      "icon": "electron/ui/assets/station.png"
     },
     "mac": {
       "target": [
         "dmg",
         "zip"
       ],
-      "artifactName": "${productName}-${version}-${arch}.${ext}",
+      "artifactName": "PokeIdle-Field-Station-${version}-${arch}.${ext}",
       "identity": null,
-      "notarize": false
+      "notarize": false,
+      "icon": "field-station/art/icons/station.icns"
     },
     "nsis": {
+      "artifactName": "PokeIdle-Field-Station-${version}-Setup.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
